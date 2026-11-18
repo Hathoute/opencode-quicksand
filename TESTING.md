@@ -91,11 +91,10 @@ bun run start:sandbox
   internal `Host(<first-free-from-52222>)` → `Guest(22)` SSH forward
 - Applies `sandbox.cpus`, `sandbox.memory`, and `sandbox.diskSize` during image
   initialization and normal boots
-- Exposes every host `sandbox.dns` server through a TCP guest port mapping and
-  configures the guest to use those mappings before network-dependent commands
-- During `--init`, resolves `sandbox.firewall.allowed_https` through that DNS
-  path and installs a default-drop nftables output policy allowing only SSH
-  replies, DNS, and HTTPS to the resolved IPv4 set
+- Uses Quicksand's default `10.0.2.3` host DNS proxy and, during `--init`,
+  resolves `sandbox.firewall.allowed_https` on the host before installing a
+  default-drop nftables output policy allowing only SSH replies, that DNS
+  proxy, and HTTPS to the resolved IPv4 set
 - With `sandbox.enableDisplay: true`, enables the QEMU display, publishes the
   live port in `sandbox.cacheDir/vnc-port`, and writes `desktop.png` there
 - Creates and mounts every `sandbox.mounts[].host` directory at its guest path

@@ -95,9 +95,6 @@ relative to the config file itself (`~` is supported).
     "initScript": "./run/sandbox/init.sh",
     // Image storage + the published ssh-port file.
     "cacheDir": "./.quicksand/sandboxes",
-    // Host DNS servers exposed through TCP guest port mappings on every boot.
-    // Keep [] to use Quicksand's default resolver.
-    "dns": [],
     // Hostnames allowed on outbound TCP port 443 by the guest nftables policy.
     "firewall": {
       "allowed_https": []

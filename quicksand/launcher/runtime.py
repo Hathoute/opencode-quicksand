@@ -8,7 +8,6 @@ from quicksand import Forward, Guest, Host, Mount, NetworkMode, Sandbox
 
 from .config import SandboxSettings
 from .mcp import MCP_HOST, MCP_PORT, start_mcp_server
-from .network import configure_dns, dns_forwards
 from .util import available_ssh_port, ensure_keypair
 
 
@@ -50,10 +49,8 @@ async def run_runtime(
             port_forwards=[
                 Forward(Host(ssh_host_port), Guest(22)),
                 *forwards,
-                *dns_forwards(settings.dns),
             ],
         ) as sandbox:
-            await configure_dns(sandbox, settings.dns)
             print(f"SSH keypair: {key_path} (+ .pub)")
             if sandbox.vnc_port is not None:
                 vnc_port_path.write_text(f"{sandbox.vnc_port}\n")

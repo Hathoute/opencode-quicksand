@@ -148,8 +148,7 @@ versioned.
 | `sandbox.enableDisplay` | enable the QEMU display, VNC endpoint, and host screenshot (default `false`; use with a desktop image) |
 | `sandbox.initScript` | bash lifecycle executed only by the explicit `--init` operation |
 | `sandbox.cacheDir` | directory containing tagged sandbox images and runtime port files |
-| `sandbox.dns` | host DNS server IPs exposed to every VM through TCP guest port mappings; the guest uses those mappings as its resolvers, while an empty list keeps Quicksand's default DNS |
-| `sandbox.firewall.allowed_https` | HTTPS hostnames resolved during `--init` and installed into the guest nftables allowlist |
+| `sandbox.firewall.allowed_https` | HTTPS hostnames resolved during `--init` and installed into the guest nftables allowlist; DNS is limited to Quicksand's default `10.0.2.3` host proxy |
 | `sandbox.mounts` | additional host/guest directory mounts; relative host paths resolve from `config.jsonc` and are created automatically |
 | `sandbox.env` | default environment variables injected into every SSH-routed tool command |
 | `sandbox.portMapping` | list of non-SSH Quicksand forwards such as `{ "from": "Host(8080)", "to": "Guest(8080)" }`; SSH automatically uses the first free host port from `52222` |

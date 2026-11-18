@@ -17,7 +17,6 @@
     "enableDisplay": false,
     "initScript": "./run/sandbox/init.sh",
     "cacheDir": "./.quicksand/sandboxes",
-    "dns": [],
     "firewall": {
       "allowed_https": []
     },
