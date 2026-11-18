@@ -91,10 +91,18 @@ bun run start:sandbox
   internal `Host(<first-free-from-52222>)` → `Guest(22)` SSH forward
 - Applies `sandbox.cpus`, `sandbox.memory`, and `sandbox.diskSize` during image
   initialization and normal boots
+- Exposes every host `sandbox.dns` server through a TCP guest port mapping and
+  configures the guest to use those mappings before network-dependent commands
+- During `--init`, resolves `sandbox.firewall.allowed_https` through that DNS
+  path and installs a default-drop nftables output policy allowing only SSH
+  replies, DNS, and HTTPS to the resolved IPv4 set
 - With `sandbox.enableDisplay: true`, enables the QEMU display, publishes the
   live port in `sandbox.cacheDir/vnc-port`, and writes `desktop.png` there
-- Creates and mounts every `sandbox.mounts[].host` directory at its guest path,
-  and injects `sandbox.env` into commands routed through the SSH workspace
+- Creates and mounts every `sandbox.mounts[].host` directory at its guest path
+  through virtio-9p, and injects `sandbox.env` into commands routed through the
+  SSH workspace
+- Serves `http://127.0.0.1:18081/mcp` from the launcher process and verifies
+  that `execute_sudo` and `get_env` execute through the live `Sandbox` object
 - Interactive terminal: waits for **Enter** to stop. Background/CI (stdin EOF):
   holds the VM open for **5 minutes**, then shuts down
 - Wait for `Sandbox is ready:` (boot + key injection). The launcher does not

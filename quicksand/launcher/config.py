@@ -3,6 +3,7 @@
 import json
 import re
 from dataclasses import dataclass
+from ipaddress import ip_address
 from pathlib import Path
 
 PortMapping = tuple[str, int, str, int]
@@ -15,6 +16,8 @@ class SandboxSettings:
     image_tag: str
     init_script: Path
     cache_dir: Path
+    dns: list[str]
+    firewall_allowed_https: list[str]
     port_mappings: list[PortMapping]
     mounts: list[DirectoryMount]
     cpus: int
@@ -41,6 +44,8 @@ def load_config(file: Path) -> SandboxSettings:
         enable_display = sandbox.get("enableDisplay", False)
         init_script = sandbox["initScript"]
         cache_dir = sandbox["cacheDir"]
+        dns_config = sandbox.get("dns", [])
+        firewall_config = sandbox.get("firewall", {})
         mount_config = sandbox.get("mounts", [])
         environment = sandbox.get("env", {})
         port_mapping = sandbox["portMapping"]
@@ -73,6 +78,8 @@ def load_config(file: Path) -> SandboxSettings:
         image_tag=image_tag,
         init_script=_resolve(file.parent, init_script),
         cache_dir=_resolve(file.parent, cache_dir),
+        dns=_parse_dns(dns_config),
+        firewall_allowed_https=_parse_firewall(firewall_config),
         port_mappings=_parse_port_mappings(port_mapping),
         mounts=_parse_mounts(mount_config, file.parent),
         cpus=cpus,
@@ -85,6 +92,53 @@ def load_config(file: Path) -> SandboxSettings:
 def _validate_port(value: object, name: str) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1 or value > 65_535:
         raise ValueError(f"{name} must be an integer between 1 and 65535")
+
+
+def _parse_dns(value: object) -> list[str]:
+    if not isinstance(value, list):
+        raise ValueError("sandbox.dns must be an array of IP addresses")
+    if len(value) > 50:
+        raise ValueError("sandbox.dns supports at most 50 host DNS servers")
+    servers: list[str] = []
+    for index, server in enumerate(value):
+        if not isinstance(server, str):
+            raise ValueError(f"sandbox.dns[{index}] must be an IP address string")
+        try:
+            servers.append(str(ip_address(server)))
+        except ValueError as error:
+            raise ValueError(f"sandbox.dns[{index}] is not a valid IP address: {server}") from error
+    return servers
+
+
+def _parse_firewall(value: object) -> list[str]:
+    if not isinstance(value, dict):
+        raise ValueError("sandbox.firewall must be an object")
+    allowed_https = value.get("allowed_https", [])
+    if not isinstance(allowed_https, list):
+        raise ValueError("sandbox.firewall.allowed_https must be an array of hostnames")
+
+    hostnames: list[str] = []
+    for index, value in enumerate(allowed_https):
+        if not isinstance(value, str):
+            raise ValueError(f"sandbox.firewall.allowed_https[{index}] must be a hostname string")
+        hostname = value.rstrip(".").lower()
+        labels = hostname.split(".")
+        valid = (
+            0 < len(hostname) <= 253
+            and len(labels) >= 2
+            and all(
+                0 < len(label) <= 63
+                and re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label) is not None
+                for label in labels
+            )
+        )
+        if not valid:
+            raise ValueError(
+                f"sandbox.firewall.allowed_https[{index}] is not a valid hostname: {value}"
+            )
+        if hostname not in hostnames:
+            hostnames.append(hostname)
+    return hostnames
 
 
 def _parse_port_mappings(value: object) -> list[PortMapping]:

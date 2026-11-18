@@ -17,6 +17,10 @@
     "enableDisplay": false,
     "initScript": "./run/sandbox/init.sh",
     "cacheDir": "./.quicksand/sandboxes",
+    "dns": [],
+    "firewall": {
+      "allowed_https": []
+    },
     "mounts": [
       { "host": "./cache/.m2", "guest": "/root/.m2" }
     ],

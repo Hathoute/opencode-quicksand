@@ -23,6 +23,8 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
   fuse-overlayfs \
   ripgrep
 
+bash /mnt/init/install-firewall.sh
+
 id podmanuser >/dev/null 2>&1 || useradd --create-home --shell /bin/bash podmanuser
 grep -q '^podmanuser:' /etc/subuid || usermod --add-subuids 100000-165535 podmanuser
 grep -q '^podmanuser:' /etc/subgid || usermod --add-subgids 100000-165535 podmanuser

@@ -7,6 +7,8 @@ from pathlib import Path
 from quicksand import Forward, Guest, Host, Mount, NetworkMode, Sandbox
 
 from .config import SandboxSettings
+from .mcp import MCP_HOST, MCP_PORT, start_mcp_server
+from .network import configure_dns, dns_forwards
 from .util import available_ssh_port, ensure_keypair
 
 
@@ -45,8 +47,13 @@ async def run_runtime(
             disk_size=settings.disk_size,
             enable_display=settings.enable_display,
             mounts=[Mount(str(workspace), "/data", type="9p"), *configured_mounts],
-            port_forwards=[Forward(Host(ssh_host_port), Guest(22)), *forwards],
+            port_forwards=[
+                Forward(Host(ssh_host_port), Guest(22)),
+                *forwards,
+                *dns_forwards(settings.dns),
+            ],
         ) as sandbox:
+            await configure_dns(sandbox, settings.dns)
             print(f"SSH keypair: {key_path} (+ .pub)")
             if sandbox.vnc_port is not None:
                 vnc_port_path.write_text(f"{sandbox.vnc_port}\n")
@@ -72,12 +79,14 @@ async def run_runtime(
                 stdin=public_key + "\n",
                 timeout=30,
             )
+            mcp_server = await start_mcp_server(sandbox, settings)
 
             print()
             print("Sandbox is ready:")
             print(f"  SSH (key):  ssh -i {key_path} -p {ssh_host_port} root@127.0.0.1")
             print(f"  SSH (pw):   ssh -p {ssh_host_port} root@127.0.0.1          (password: root)")
             print(f"  Mount:      host {workspace} -> guest /data")
+            print(f"  MCP:        http://{MCP_HOST}:{MCP_PORT}/mcp")
             print(f"  Port rule:  Host({ssh_host_port}) -> Guest(22) (automatic SSH)")
             if sandbox.vnc_port is not None:
                 print(f"  Desktop VNC: vnc://127.0.0.1:{sandbox.vnc_port}")
@@ -86,10 +95,13 @@ async def run_runtime(
                 print(f"  Port rule:  {source}({source_port}) -> {destination}({destination_port})")
 
             try:
-                await asyncio.to_thread(input, "Press Enter to stop the sandbox...")
-            except EOFError:
-                print("(non-interactive: holding sandbox open for 5 minutes)")
-                await asyncio.sleep(300)
+                try:
+                    await asyncio.to_thread(input, "Press Enter to stop the sandbox...")
+                except EOFError:
+                    print("(non-interactive: holding sandbox open for 5 minutes)")
+                    await asyncio.sleep(300)
+            finally:
+                await mcp_server.close()
     finally:
         ssh_port_path.unlink(missing_ok=True)
         vnc_port_path.unlink(missing_ok=True)

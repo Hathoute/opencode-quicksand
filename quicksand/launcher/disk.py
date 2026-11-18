@@ -12,6 +12,7 @@ from pathlib import Path
 from quicksand import Mount, NetworkMode, Sandbox
 
 from .config import SandboxSettings
+from .network import configure_dns, dns_forwards, guest_dns_servers, resolve_https_ipv4
 
 
 @dataclass(frozen=True)
@@ -65,8 +66,13 @@ class DiskManager:
                     cpus=self.settings.cpus,
                     memory=self.settings.memory,
                     disk_size=self.settings.disk_size,
-                    mounts=[Mount(str(init_mount_dir), "/mnt/init"), *self.configured_mounts],
+                    mounts=[
+                        Mount(str(init_mount_dir), "/mnt/init", type="9p"),
+                        *self.configured_mounts,
+                    ],
+                    port_forwards=dns_forwards(self.settings.dns),
                 ) as sandbox:
+                    await configure_dns(sandbox, self.settings.dns)
                     await self._run_init_script(sandbox, lifecycle)
                     print(
                         f"Capturing initialized delta: "
@@ -112,11 +118,16 @@ class DiskManager:
 
     async def _run_init_script(self, sandbox: Sandbox, lifecycle: str) -> None:
         print(f"Running {self.settings.init_script} ({lifecycle})...")
+        dns_servers = guest_dns_servers(self.settings.dns) or ["10.0.2.3"]
+        https_addresses = resolve_https_ipv4(self.settings.firewall_allowed_https)
         command = " ".join(
             [
                 f"SANDBOX_LIFECYCLE={shlex.quote(lifecycle)}",
                 f"SANDBOX_IMAGE_TYPE={shlex.quote(self.settings.base_image)}",
                 f"SANDBOX_IMAGE_TAG={shlex.quote(self.settings.image_tag)}",
+                f"SANDBOX_DNS={shlex.quote(' '.join(dns_servers))}",
+                "SANDBOX_FIREWALL_ALLOWED_HTTPS_IPV4="
+                + shlex.quote(" ".join(https_addresses)),
                 "bash -s",
             ]
         )

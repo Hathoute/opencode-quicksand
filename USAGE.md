@@ -95,6 +95,13 @@ relative to the config file itself (`~` is supported).
     "initScript": "./run/sandbox/init.sh",
     // Image storage + the published ssh-port file.
     "cacheDir": "./.quicksand/sandboxes",
+    // Host DNS servers exposed through TCP guest port mappings on every boot.
+    // Keep [] to use Quicksand's default resolver.
+    "dns": [],
+    // Hostnames allowed on outbound TCP port 443 by the guest nftables policy.
+    "firewall": {
+      "allowed_https": []
+    },
     // Extra host→guest mounts (CWD is always mounted at /data; reserved).
     "mounts": [
       { "host": "./cache/.m2", "guest": "/root/.m2" }
@@ -122,6 +129,16 @@ Also create the embedder's config directory with an `opencode.jsonc`:
   "provider": {
     "zai-coding-plan": {
       "options": { "apiKey": "<your key>" }
+    }
+  },
+  "mcp": {
+    "servers": {
+      "sandbox": {
+        "type": "remote",
+        "url": "http://127.0.0.1:18081/mcp",
+        "oauth": false,
+        "codemode": false
+      }
     }
   }
 }
@@ -158,6 +175,8 @@ What happens:
   delta layer `1.qcow2` over preserved base `0.qcow2`, then exits
 - normal mode boots the already-initialized image without running `initScript`
 - prints `Sandbox is ready` when SSH answers
+- starts the host-side sandbox MCP server at `http://127.0.0.1:18081/mcp`;
+  its tools invoke the live VM through the Quicksand `Sandbox` object
 
 Stop it with **Enter** in a console; when stdin is closed (background/CI) it
 holds the VM open for **5 minutes**, then shuts down. Killing the process also

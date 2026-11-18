@@ -16,7 +16,7 @@ session, config discovery, and the mounted `data/` directory stay on the host.
 | `run-template/sandbox/` | tracked guest image lifecycle (`init.sh` + its `init/` mount) |
 | `run-template/opencode/` | tracked host OpenCode lifecycle (`init.sh`; future MCP services) |
 | `opencode/` | opencode poc TypeScript sources: SSH environment driver (`driver.ts` + per-platform adapters), embedder (`embed.ts`), streaming test (`stream-test.ts`) |
-| `quicksand/` | thin VM entrypoint (`sandbox.py`), focused launcher modules (`launcher/`), and runtime SSH keys |
+| `quicksand/` | thin VM entrypoint (`sandbox.py`), launcher modules including the sandbox-backed remote MCP server (`launcher/mcp.py`), and runtime SSH keys |
 | `build/` | CI-friendly build/run scripts (`build/*.ts`), the pinned opencode checkout (`build/opencode`), compiled executables (`build/dist`) |
 | `pyproject.toml` + `uv.lock` | uv-managed Python tooling (quicksand, PyInstaller); interpreter pinned via `.python-version` |
 | `TESTING.md` | step-by-step verification workflows |
@@ -148,13 +148,20 @@ versioned.
 | `sandbox.enableDisplay` | enable the QEMU display, VNC endpoint, and host screenshot (default `false`; use with a desktop image) |
 | `sandbox.initScript` | bash lifecycle executed only by the explicit `--init` operation |
 | `sandbox.cacheDir` | directory containing tagged sandbox images and runtime port files |
+| `sandbox.dns` | host DNS server IPs exposed to every VM through TCP guest port mappings; the guest uses those mappings as its resolvers, while an empty list keeps Quicksand's default DNS |
+| `sandbox.firewall.allowed_https` | HTTPS hostnames resolved during `--init` and installed into the guest nftables allowlist |
 | `sandbox.mounts` | additional host/guest directory mounts; relative host paths resolve from `config.jsonc` and are created automatically |
 | `sandbox.env` | default environment variables injected into every SSH-routed tool command |
 | `sandbox.portMapping` | list of non-SSH Quicksand forwards such as `{ "from": "Host(8080)", "to": "Guest(8080)" }`; SSH automatically uses the first free host port from `52222` |
 
 The directory where `run_opencode` is invoked is always mounted at `/data` with
-virtio-9p and used as the OpenCode workspace. Additional configured mounts keep
-Quicksand's default CIFS transport.
+virtio-9p and used as the OpenCode workspace. The `/mnt/init` payload and every
+additional `sandbox.mounts` entry also use boot-time virtio-9p.
+
+Normal sandbox startup also serves a loopback-only Streamable HTTP MCP endpoint
+at `http://127.0.0.1:18081/mcp`. It lives in the host `sandbox.py` process and
+uses the active Quicksand `Sandbox` object to provide `execute_sudo` and
+`get_env`; nothing is installed or listening inside the guest for MCP.
 
 During `--init`, the directory named `init` beside `sandbox.initScript` is
 mounted at `/mnt/init`. It is a host mount and is **not** persisted in the saved

@@ -24,7 +24,7 @@ def main() -> None:
     settings = load_config(config_file)
     workspace = Path.cwd().resolve()
     key_path = launcher_dir() / "ssh" / "quicksand_demo"
-    configured_mounts = [Mount(str(host), guest) for host, guest in settings.mounts]
+    configured_mounts = [Mount(str(host), guest, type="9p") for host, guest in settings.mounts]
     for host, _guest in settings.mounts:
         host.mkdir(parents=True, exist_ok=True)
 

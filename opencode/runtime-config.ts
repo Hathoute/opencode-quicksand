@@ -1,5 +1,6 @@
 import os from "node:os"
 import path from "path"
+import { isIP } from "node:net"
 
 export const loadRuntimeConfig = async (file: string) => {
   const configFile = path.resolve(file)
@@ -25,6 +26,26 @@ export const loadRuntimeConfig = async (file: string) => {
     }
   })
   const environment = object(sandbox.env ?? {}, "sandbox.env")
+  const dns = array(sandbox.dns ?? [], "sandbox.dns").map((value, index) => {
+    const server = string(value, `sandbox.dns[${index}]`)
+    if (isIP(server) === 0) throw new Error(`sandbox.dns[${index}] must be an IP address`)
+    return server
+  })
+  if (dns.length > 50) throw new Error("sandbox.dns supports at most 50 host DNS servers")
+  const firewall = object(sandbox.firewall ?? {}, "sandbox.firewall")
+  const allowedHttps = array(
+    firewall.allowed_https ?? [],
+    "sandbox.firewall.allowed_https",
+  ).map((value, index) => {
+    const hostname = string(value, `sandbox.firewall.allowed_https[${index}]`).replace(/\.$/, "").toLowerCase()
+    if (
+      hostname.length > 253 ||
+      !hostname.includes(".") ||
+      hostname.split(".").some((label) => !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label))
+    )
+      throw new Error(`sandbox.firewall.allowed_https[${index}] must be a hostname`)
+    return hostname
+  })
   const env = Object.fromEntries(
     Object.entries(environment).map(([key, value]) => {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error(`sandbox.env has invalid variable name: ${key}`)
@@ -51,6 +72,8 @@ export const loadRuntimeConfig = async (file: string) => {
       enableDisplay: boolean(sandbox.enableDisplay ?? false, "sandbox.enableDisplay"),
       initScript: resolve(base, string(sandbox.initScript, "sandbox.initScript")),
       cacheDir: resolve(base, string(sandbox.cacheDir, "sandbox.cacheDir")),
+      dns,
+      firewall: { allowedHttps: [...new Set(allowedHttps)] },
       mounts,
       env,
       portMapping,

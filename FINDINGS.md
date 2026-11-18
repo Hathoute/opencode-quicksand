@@ -378,8 +378,8 @@ returned no entries. Other CIFS mounts in the same VM still worked.
 and `noserverino` had the same behavior, proving that this was not stale client
 cache state.
 
-**Fix:** mount the runtime workspace through Quicksand's boot-time virtio-9p
-transport. Additional configured mounts remain CIFS. Startup now compares host
-and guest entry counts instead of treating a successful but empty `ls` as a
-healthy mount. A 9p probe verified complete enumeration and bidirectional
-create/delete visibility.
+**Fix:** mount the runtime workspace, init payload, and configured host
+directories through Quicksand's boot-time virtio-9p transport. Startup now
+compares host and guest entry counts instead of treating a successful but empty
+`ls` as a healthy mount. A 9p probe verified complete enumeration and
+bidirectional create/delete visibility.
