@@ -4,12 +4,14 @@ import path from "path"
 import type { GuestCommand, PathMap, PlatformAdapter } from "./driver"
 
 /**
- * The shell tool resolves its shell against the Linux host, so it already
- * issues POSIX invocations (config shell=bash makes this explicit). Nothing
- * to translate — commands pass through to the guest unchanged.
+ * The shell tool resolves its shell against the Linux host. Preserve known
+ * POSIX shells but discard host-specific prefixes absent from the guest.
  */
-const guestShell = (command: string, args: ReadonlyArray<string>): GuestCommand =>
-  ({ command, args: [...args] })
+const guestShell = (command: string, args: ReadonlyArray<string>): GuestCommand => {
+  const base = path.basename(command)
+  if (["bash", "dash", "ksh", "sh", "zsh"].includes(base)) return { command: base, args: [...args] }
+  return { command, args: [...args] }
+}
 
 // Host and guest are both POSIX: case-sensitive prefix match on the host
 // base, separators already "/". Values outside the base are guest-native

@@ -5,7 +5,7 @@ two standalone binaries — no repository checkout needed at runtime:
 
 | Binary | Role |
 |--------|------|
-| `sandbox-<os>-<arch>[.exe]` | boots the Ubuntu VM (QEMU): provisions it, mounts your current directory at `/data`, exposes SSH |
+| `sandbox-<os>-<arch>[.exe]` | initializes or boots the Ubuntu VM (QEMU), mounts your current directory at `/data`, and exposes SSH |
 | `embed-<os>-<arch>[.exe]` | the opencode embedder: an SDK server that places every session into the VM over SSH |
 
 Both read the same `config.jsonc`. The VM's SSH port is allocated automatically
@@ -89,7 +89,7 @@ relative to the config file itself (`~` is supported).
     "memory": "512M",
     "diskSize": "10G",        // sparse qcow2
     "enableDisplay": false,   // true + TigerVNC viewer = see the VM desktop
-    // Idempotent guest lifecycle run before every start (apt installs etc.).
+    // Guest lifecycle run by the explicit --init operation (apt installs etc.).
     // SANDBOX_LIFECYCLE is "create" or "update".
     // Keep it LF-ended; CRLF breaks bash on the guest.
     "initScript": "./run/sandbox/init.sh",
@@ -139,15 +139,12 @@ the tracked template contains no secrets.
 Extract the zip (`sandbox-<os>-<arch>.zip` → `sandbox-<os>-<arch>/sandbox.exe`
 plus its `_internal/` support files). Run that `sandbox.exe` from the directory
 whose contents should appear at `/data` in the VM (pass `--config` when
-`config.jsonc` is elsewhere). Every run starts from the tagged image (or a
-fresh base on first use), runs `initScript`, and replaces the tagged image:
+`config.jsonc` is elsewhere). Initialize once, then boot the persistent image:
 
 ```bash
 cd /path/to/your/workspace          # this becomes /data
-path/to/sandbox-windows-x64/sandbox.exe --config path/to/config.jsonc
-
-# Optional update-only mode: apply initScript, replace the image, then exit.
 path/to/sandbox-windows-x64/sandbox.exe --config path/to/config.jsonc --init
+path/to/sandbox-windows-x64/sandbox.exe --config path/to/config.jsonc
 ```
 
 What happens:
@@ -157,10 +154,9 @@ What happens:
 - boots the VM, mounts the current directory at `/data`, applies
   `sandbox.mounts` and `sandbox.portMapping`, forwards guest SSH to the first
   free loopback port from 52222 (published to `sandbox.cacheDir/ssh-port`)
-- runs `initScript` with `SANDBOX_LIFECYCLE=create|update`, then atomically
-  replaces `<sandbox.image>-<sandbox.imageTag>` before reporting readiness;
-  provisioning and runtime are separate boots, and only the final image remains
-  in `sandbox.cacheDir`
+- `--init` runs `initScript` with `SANDBOX_LIFECYCLE=create|update`, rebuilds
+  delta layer `1.qcow2` over preserved base `0.qcow2`, then exits
+- normal mode boots the already-initialized image without running `initScript`
 - prints `Sandbox is ready` when SSH answers
 
 Stop it with **Enter** in a console; when stdin is closed (background/CI) it

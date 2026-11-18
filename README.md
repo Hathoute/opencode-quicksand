@@ -15,8 +15,8 @@ session, config discovery, and the mounted `data/` directory stay on the host.
 | `bin/run_opencode` | PATH-friendly launcher; bootstraps per-user state and mounts the current directory |
 | `run-template/sandbox/` | tracked guest image lifecycle (`init.sh` + its `init/` mount) |
 | `run-template/opencode/` | tracked host OpenCode lifecycle (`init.sh`; future MCP services) |
-| `opencode/` | opencode poc TypeScript sources: SSH workspace driver (`driver.ts` + per-platform adapters), embedder (`embed.ts`), streaming test (`stream-test.ts`) |
-| `quicksand/` | VM launcher and runtime SSH keys |
+| `opencode/` | opencode poc TypeScript sources: SSH environment driver (`driver.ts` + per-platform adapters), embedder (`embed.ts`), streaming test (`stream-test.ts`) |
+| `quicksand/` | thin VM entrypoint (`sandbox.py`), focused launcher modules (`launcher/`), and runtime SSH keys |
 | `build/` | CI-friendly build/run scripts (`build/*.ts`), the pinned opencode checkout (`build/opencode`), compiled executables (`build/dist`) |
 | `pyproject.toml` + `uv.lock` | uv-managed Python tooling (quicksand, PyInstaller); interpreter pinned via `.python-version` |
 | `TESTING.md` | step-by-step verification workflows |
@@ -46,14 +46,15 @@ be mounted at `/data`:
 
 ```bash
 cd /path/to/your/workspace
+run_opencode --init   # first use, and whenever sandbox.initScript changes
 run_opencode
 ```
 
 On first use the launcher copies `config.jsonc` and `run-template/` to
-`~/.opencode-quicksand/`. Every start runs the sandbox lifecycle, replaces the
-tagged image, starts a persistent host Bash from `opencode.initScript`, and then
-starts the embedder. CTRL+C stops the embedder, exits the OpenCode init Bash,
-and closes the sandbox.
+`~/.opencode-quicksand/`. `--init` rebuilds the sandbox's initialized delta and
+exits. A normal run boots that already-initialized image, starts a persistent
+host Bash from `opencode.initScript`, and then starts the embedder. CTRL+C stops
+the embedder, exits the OpenCode init Bash, and closes the sandbox.
 
 The individual repository scripts remain available for development:
 
@@ -64,10 +65,10 @@ the embedder first and then closes the sandbox gracefully.
 # one-time runtime setup (run/ is gitignored)
 cp -R run-template run
 
-# optional: apply init.sh, replace the tagged image, then exit
+# create/rebuild the initialized sandbox delta, then exit
 bun run init:sandbox
 
-# 1) apply init.sh, replace the tagged image, and start the VM
+# 1) boot the already-initialized VM
 bun run start:sandbox
 
 # 2) host OpenCode lifecycle (starts the configured Supergateway)
@@ -104,9 +105,9 @@ bun run build:all
   interpreter + deps + Ubuntu image + QEMU binaries, built in the uv-managed
   `build` dependency-group. PyInstaller cannot cross-compile — build on the
   target platform (CI does). Reads `config.jsonc` from its start directory by
-  default; pass `--config <file>`. Every normal run updates the tagged image;
-  `--init` performs the same update and exits instead of holding the VM open.
-  The VM mounts the current working directory at `/data`. Nothing extracts to
+  default; pass `--config <file>`. `--init` rebuilds the tagged image's
+  initialized delta and exits; a normal run only boots the existing image.
+  The VM mounts the current working directory at `/data` with virtio-9p. Nothing extracts to
   the temp dir at runtime (onedir executes in place, so machines whose policy
   blocks executing from `%TEMP%` — WinError 1260 — work too).
 
@@ -114,9 +115,9 @@ bun run build:all
 
 | Command | What it does |
 |---------|--------------|
-| `bun run init:sandbox` | runs the init lifecycle, atomically replaces `<sandbox.image>-<sandbox.imageTag>`, then exits |
-| `bun run start:opencode` | updates and starts the sandbox, runs the persistent OpenCode init shell, then starts the embedder; CTRL+C stops all three in reverse order |
-| `bun run start:sandbox` | starts from the tagged image or a fresh base, runs init, replaces the image, then holds the VM open |
+| `bun run init:sandbox` | rebuilds initialized layer `1.qcow2` from base layer `0.qcow2`, then exits |
+| `bun run start:opencode` | starts the initialized sandbox, runs the persistent OpenCode init shell, then starts the embedder; CTRL+C stops all three in reverse order |
+| `bun run start:sandbox` | boots the already-initialized tagged image and holds the VM open |
 | `bun run start:embed` | fetches `opencode.tag`, syncs `opencode/*.ts` → `build/opencode/poc`, installs dependencies, and starts the embedder |
 | `bun run build:embed` | compiles `embed-<target>` for `EMBED_TARGET` (windows-x64, linux-x64, linux-arm64; default: host) |
 | `bun run build:sandbox` | `uv sync --frozen --group build`, warm the quicksand fat wheels from the quicksand index, then PyInstaller **onedir** as `sandbox-<os>-<arch>/` + `sandbox-<os>-<arch>.zip` |
@@ -145,28 +146,30 @@ versioned.
 | `sandbox.memory` | guest memory size accepted by Quicksand (default `512M`) |
 | `sandbox.diskSize` | guest disk size accepted by Quicksand (default `10G`) |
 | `sandbox.enableDisplay` | enable the QEMU display, VNC endpoint, and host screenshot (default `false`; use with a desktop image) |
-| `sandbox.initScript` | idempotent bash lifecycle script executed before every sandbox becomes ready |
+| `sandbox.initScript` | bash lifecycle executed only by the explicit `--init` operation |
 | `sandbox.cacheDir` | directory containing tagged sandbox images and runtime port files |
 | `sandbox.mounts` | additional host/guest directory mounts; relative host paths resolve from `config.jsonc` and are created automatically |
 | `sandbox.env` | default environment variables injected into every SSH-routed tool command |
 | `sandbox.portMapping` | list of non-SSH Quicksand forwards such as `{ "from": "Host(8080)", "to": "Guest(8080)" }`; SSH automatically uses the first free host port from `52222` |
 
-The directory where `run_opencode` is invoked is always mounted at `/data` and
-used as the OpenCode workspace.
+The directory where `run_opencode` is invoked is always mounted at `/data` with
+virtio-9p and used as the OpenCode workspace. Additional configured mounts keep
+Quicksand's default CIFS transport.
 
-Whenever the sandbox starts, the directory named `init` beside
-`sandbox.initScript` is mounted at `/mnt/init`. It is a host mount and is **not**
-persisted in the saved image; the script must copy anything it needs to retain
-onto the guest filesystem. Additional `sandbox.mounts` are likewise not
-persisted.
+During `--init`, the directory named `init` beside `sandbox.initScript` is
+mounted at `/mnt/init`. It is a host mount and is **not** persisted in the saved
+image; the script must copy anything it needs to retain onto the guest
+filesystem. Additional `sandbox.mounts` are likewise not persisted.
 
 The script receives `SANDBOX_LIFECYCLE=create` when the tagged image does not
 exist and `SANDBOX_LIFECYCLE=update` when it does, plus
 `SANDBOX_IMAGE_TYPE` and `SANDBOX_IMAGE_TAG`. It must support repeated `update`
-runs. A failed lifecycle keeps the previous valid image; a successful run is
-flattened and atomically replaces it. Provisioning stops before the swap, and
-all temporary update/previous images are removed before the runtime VM boots;
-only `<sandbox.image>-<sandbox.imageTag>` remains in `sandbox.cacheDir`.
+runs. `--init` stages the preserved `overlays/0.qcow2`, discards the previous
+initialized state, creates an empty child `overlays/1.qcow2`, and boots that
+chain while running the script. The captured writes replace layer 1 directly,
+so it contains only the delta from layer 0. A failed lifecycle keeps the
+previous valid image; a successful lifecycle atomically replaces it. Normal
+startup does not run the script or modify either persistent layer.
 
 `opencode.initScript` is sourced into a persistent host Bash after the sandbox
 is ready. The embedder starts only after that script succeeds. During shutdown,

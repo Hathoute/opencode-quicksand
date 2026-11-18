@@ -1,16 +1,18 @@
 // macOS-host quirks for the ssh driver (see PlatformAdapter in driver.ts).
-// Identical to the Linux adapter: POSIX host paths, POSIX shells. Implemented
-// by symmetry — not yet exercised on real macOS hardware.
+// Identical to the Linux adapter: POSIX host paths and POSIX shells.
 
 import path from "path"
 import type { GuestCommand, PathMap, PlatformAdapter } from "./driver"
 
 /**
- * The shell tool resolves its shell against the macOS host (bash/zsh), so
- * invocations are already guest-compatible. Nothing to translate.
+ * The shell tool resolves its shell against the macOS host. Preserve known
+ * POSIX shells but discard host-specific prefixes such as /opt/homebrew/bin.
  */
-const guestShell = (command: string, args: ReadonlyArray<string>): GuestCommand =>
-  ({ command, args: [...args] })
+const guestShell = (command: string, args: ReadonlyArray<string>): GuestCommand => {
+  const base = path.basename(command)
+  if (["bash", "dash", "ksh", "sh", "zsh"].includes(base)) return { command: base, args: [...args] }
+  return { command, args: [...args] }
+}
 
 // POSIX-to-POSIX mapping: case-sensitive prefix match on the host base,
 // separators already "/". Values outside the base pass through as

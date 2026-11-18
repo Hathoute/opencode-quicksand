@@ -25,4 +25,4 @@ fi
 
 export NODE_USE_SYSTEM_CA=1
 export UV_SYSTEM_CERTS=true
-exec bun "$REPO_ROOT/build/start-opencode.ts" --config "$CONFIG_FILE"
+exec bun "$REPO_ROOT/build/start-opencode.ts" --config "$CONFIG_FILE" "$@"

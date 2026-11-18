@@ -1,7 +1,7 @@
-/** Starts the tagged sandbox VM from source (quicksand/sandbox.py) inside the
+/** Starts or initializes the tagged sandbox VM from source (quicksand/sandbox.py) inside the
  * uv-managed project environment (pyproject.toml + uv.lock; uv also manages
- * the interpreter via .python-version, so no system python is needed). The
- * init lifecycle runs and replaces the tagged image before readiness.
+ * the interpreter via .python-version, so no system python is needed). --init
+ * rebuilds the tagged image's initialized delta and exits.
  * Long-running: interactive terminal waits for Enter; non-interactive (CI)
  * holds the VM open for 5 minutes. */
 
@@ -11,6 +11,7 @@ import { PROJECT_ROOT, SANDBOX_DIR, ensureUv } from "./common"
 import { CONFIG_FILE } from "./config"
 
 ensureUv()
+const initOnly = process.argv.includes("--init")
 
 // Declarative env: uv.lock pins quick-sandbox (+ qemu/ubuntu extras) and pip
 // (quicksand's first-boot image auto-install shells out to `python -m pip`;
@@ -30,6 +31,7 @@ const proc = Bun.spawn(
     path.join(SANDBOX_DIR, "sandbox.py"),
     "--config",
     CONFIG_FILE,
+    ...(initOnly ? ["--init"] : []),
   ],
   {
     stdout: "inherit",

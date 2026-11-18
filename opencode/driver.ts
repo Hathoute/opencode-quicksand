@@ -1,7 +1,6 @@
 import { Effect, PlatformError, Sink, Stream } from "effect"
 import { ExitCode, make, makeHandle, ProcessId } from "effect/process/ChildProcessSpawner"
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
-import type { WorkspaceDriver } from "../packages/core/src/workspace/driver"
 import type { EnvironmentDriver } from "../packages/core/src/environment/driver"
 import type { FilesImpl } from "../packages/core/src/environment/files"
 import { execDefaults } from "../packages/core/src/environment/exec-defaults"
@@ -20,7 +19,7 @@ export interface GuestCommand {
 }
 
 /**
- * Host-platform quirks of the ssh driver. The shell tool resolves its shell
+ * Host-platform quirks of the SSH environment. The shell tool resolves its shell
  * against the host platform and session paths are host-style, so everything
  * host-shaped that reaches the sandbox goes through this adapter first.
  */
@@ -103,8 +102,8 @@ export const toGuest = (value: string, map: PathMap | undefined) => {
 /**
  * Spawner: every command becomes one `ssh` invocation on the sandbox VM.
  * cwd is translated through the path map, env/cwd are folded into the remote
- * command line (sshd has no --workdir/--env). stdin is discarded; stdout/stderr
- * stream back through the spawner.
+ * command line (sshd has no --workdir/--env). stdin, stdout, and stderr stream
+ * through the spawner.
  */
 // Exported for streaming tests (poc/stream-test.ts).
 export const sshSpawner = (
@@ -117,7 +116,13 @@ export const sshSpawner = (
       return Effect.die(new Error("PipedCommand is unsupported in the poc ssh driver"))
 
     const remote: string[] = []
-    const variables = Object.entries({ ...env, ...(command.options.env ?? {}) })
+    // Directory-only Locations are normally local, so Shell includes process.env.
+    // This embedder routes them over SSH: do not leak unchanged host variables,
+    // but retain explicit sandbox defaults and tool/session-specific additions.
+    const commandEnv = Object.fromEntries(
+      Object.entries(command.options.env ?? {}).filter(([key, value]) => process.env[key] !== value),
+    )
+    const variables = Object.entries({ ...env, ...commandEnv })
     if (variables.length > 0)
       remote.push(`export ${variables.map(([key, value]) => `${key}=${shQuote(value)}`).join(" ")};`)
     const cwd = command.options.cwd !== undefined ? toGuest(command.options.cwd, map) : undefined
@@ -219,20 +224,11 @@ const sshFiles = (target: SshTarget, map: PathMap | undefined, env: Readonly<Rec
   }
 }
 
-export const sshWorkspaceDriver = (
+export const sshEnvironmentDriver = (
   target: SshTarget,
   map?: PathMap,
   env: Readonly<Record<string, string>> = {},
-): WorkspaceDriver.Interface => ({
-  create: () => Effect.succeed({ binding: { ...target } }),
-  connect: () => {
-    // Port and path mappings belong to the current VM boot. The persisted
-    // binding may contain an older automatically allocated SSH port.
-    return Effect.succeed({
-      spawner: sshSpawner(target, map, env),
-      overrides: sshFiles(target, map, env),
-    } satisfies EnvironmentDriver.Driver)
-  },
-  suspendForIdle: () => Effect.void,
-  destroy: () => Effect.void,
+): EnvironmentDriver.Driver => ({
+  spawner: sshSpawner(target, map, env),
+  overrides: sshFiles(target, map, env),
 })

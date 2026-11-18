@@ -3,15 +3,15 @@
 Three pieces run in this order — each in its **own terminal** so they stay alive:
 
 ```
-[0] bun run init:sandbox    → optional update-only lifecycle run
-[1] bun run start:sandbox   → updates <sandbox.image>-<imageTag>, then exposes SSH and /data
+[0] bun run init:sandbox    → create/rebuild initialized delta layer 1, then exit
+[1] bun run start:sandbox   → boots the initialized image, then exposes SSH and /data
 [2] source run/opencode/init.sh → host lifecycle and Supergateway
 [3] bun run start:embed         → opencode embedder on config.jsonc's opencode.port
 [4] opencode run                → drives the agent; every Read/Write/Shell executes in the VM
 ```
 
 Steps 1–3 can instead share one terminal via `bun run start:opencode`. The
-launcher applies the image lifecycle, waits for sandbox readiness, sources
+launcher waits for the already-initialized sandbox, sources
 `opencode.initScript` in a persistent host Bash, and starts the embedder. On
 CTRL+C it stops the embedder, writes `exit` to that Bash, then closes the
 sandbox gracefully.
@@ -71,19 +71,23 @@ bun run start:sandbox
 ```
 
 - Each start loads `sandbox.cacheDir/<sandbox.image>-<sandbox.imageTag>` when it
-  exists, or starts from a fresh `sandbox.image` otherwise
-- Before readiness, it runs `sandbox.initScript` with
-  `SANDBOX_LIFECYCLE=create|update`, flattens the resulting disk, and atomically
-  replaces the tagged image. The provisioning VM stops before the runtime VM
-  starts, and the cache must then contain only the final tagged image (no
-  `.previous`, `.update`, or `.next`). The script must be idempotent
+  exists; otherwise it instructs the user to run `--init`
+- `bun run init:sandbox` runs `sandbox.initScript` with
+  `SANDBOX_LIFECYCLE=create|update`. It preserves `overlays/0.qcow2`, creates a
+  fresh empty child `overlays/1.qcow2`, boots that chain, and installs the
+  captured writes directly as layer 1. The result must contain exactly those
+  two layers, with layer 1 holding only the delta from layer 0. The script must
+  be idempotent
+- Normal `start:sandbox` and `start:opencode` runs never execute
+  `sandbox.initScript` or replace the persistent layers
 - While the script runs, its sibling `init/` directory is mounted at
   `/mnt/init`. Mount contents are not part of the saved image; the script must
   copy required files to the guest filesystem
 - Generates `quicksand/ssh/quicksand_demo` (+`.pub`) on first run and injects the
   pubkey into the VM (key auth, `BatchMode` — no password prompts for the driver)
 - Boots the selected image with `NetworkMode.FULL`, mounts the launch directory
-  at `/data`, applies `sandbox.portMapping`, and adds an
+  at `/data` with virtio-9p, verifies that guest and host entry counts match,
+  applies `sandbox.portMapping`, and adds an
   internal `Host(<first-free-from-52222>)` → `Guest(22)` SSH forward
 - Applies `sandbox.cpus`, `sandbox.memory`, and `sandbox.diskSize` during image
   initialization and normal boots
@@ -152,7 +156,7 @@ Ready when you see:
 ```
 opencode embedder listening on http://localhost:<opencode.port>
 database: ...<opencode.cacheDir>/opencode.db
-placing sessions into ssh workspace wrk_quicksand_ssh at ...<launch directory>
+routing every location through the SSH sandbox at ...<launch directory>
 ```
 
 Stop with CTRL+C (kills the whole bun/ssh child tree). `SSH_DRIVER_LOG=1` traces
@@ -280,6 +284,7 @@ bun run build:all
 | `opencode.initScript does not exist` | create it from `run-template/opencode/init.sh` or fix its config path |
 | `sandbox init mount does not exist` | create an `init/` directory beside `sandbox.initScript` |
 | `Image not found: ...` | install the provider selected by `sandbox.image`; a missing tagged save is created automatically |
+| `/data` exact paths work but `ls` is empty | an old launcher mounted the workspace through Quicksand's SMB/CIFS server and its directory enumeration wedged; restart with the virtio-9p workspace mount |
 | `sudo: you do not exist in the passwd database` while mounting CIFS | image was flattened by the old direct-`-B` path and may contain zeroed identity files; update the launcher, delete that tagged save, and rebuild it from the same tag |
 | `Host key verification failed` on the first manual `ssh` (under `BatchMode`) | fresh host: no known_hosts entry yet — add `-o StrictHostKeyChecking=accept-new` (as in the step 1 verify) |
 | Every driver call logs `Warning: Permanently added '[localhost]:<host-port>'`; embedder logged `ssh-keyscan got no host key` | IPv6-first `localhost` + forward bound to 127.0.0.1 (FINDINGS.md #13); fixed in `embed.ts` — resync + restart the embedder with the sandbox up |

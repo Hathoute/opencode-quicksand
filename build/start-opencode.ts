@@ -1,17 +1,18 @@
-/** Starts the sandbox, a persistent OpenCode init shell, then the embedder.
- * Ctrl+C stops them gracefully in reverse order. */
+/** Starts the initialized sandbox, a persistent OpenCode init shell, then the
+ * embedder. --init only rebuilds the sandbox init layer and exits. */
 
 import { existsSync, statSync } from "node:fs"
 import path from "path"
 import { PROJECT_ROOT } from "./common"
 import { CONFIG_FILE, config } from "./config"
 
+const initOnly = process.argv.includes("--init")
 const sandboxInitScript = config.sandbox.initScript
 const opencodeInitScript = config.opencode.initScript
-for (const [name, script] of [
-  ["sandbox.initScript", sandboxInitScript],
-  ["opencode.initScript", opencodeInitScript],
-] as const) {
+const initScripts: ReadonlyArray<readonly [string, string]> = initOnly
+  ? [["sandbox.initScript", sandboxInitScript]]
+  : [["opencode.initScript", opencodeInitScript]]
+for (const [name, script] of initScripts) {
   if (!existsSync(script) || !statSync(script).isFile())
     throw new Error(`${name} does not exist or is not a file: ${script}`)
 }
@@ -53,8 +54,22 @@ try {
 process.exitCode = exitCode
 
 async function run() {
-  console.log(`Starting sandbox and applying ${sandboxInitScript}...`)
-  sandbox = startSandbox()
+  if (initOnly) {
+    console.log(`Rebuilding sandbox init layer with ${sandboxInitScript}...`)
+    sandbox = startSandbox(true)
+    void forward(sandbox.stdout, process.stdout).catch((error) => console.error("Failed to read sandbox output:", error))
+    void forward(sandbox.stderr, process.stderr).catch((error) =>
+      console.error("Failed to read sandbox errors:", error),
+    )
+    const outcome = await Promise.race([
+      sandbox.exited.then((code) => ({ type: "sandbox-exit" as const, code })),
+      signaled,
+    ])
+    return outcome.type === "signal" ? outcome.code : outcome.code
+  }
+
+  console.log("Starting initialized sandbox...")
+  sandbox = startSandbox(false)
 
   let ready = () => {}
   const sandboxReady = new Promise<void>((resolve) => (ready = resolve))
@@ -119,14 +134,23 @@ async function run() {
   return code
 }
 
-function startSandbox() {
-  return Bun.spawn([process.execPath, path.join(PROJECT_ROOT, "build", "start-sandbox.ts"), "--config", CONFIG_FILE], {
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "pipe",
-    detached: true,
-    env: { ...process.env, PYTHONUNBUFFERED: "1" },
-  })
+function startSandbox(initialize: boolean) {
+  return Bun.spawn(
+    [
+      process.execPath,
+      path.join(PROJECT_ROOT, "build", "start-sandbox.ts"),
+      "--config",
+      CONFIG_FILE,
+      ...(initialize ? ["--init"] : []),
+    ],
+    {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+      detached: true,
+      env: { ...process.env, PYTHONUNBUFFERED: "1" },
+    },
+  )
 }
 
 function startEmbed() {

@@ -2,7 +2,7 @@
 
 Working setup: quicksand Ubuntu VM (configured SSH port forward, key auth via `ssh/quicksand_demo`,
 host `./data` mounted at `/data`, NetworkMode.FULL) + opencode embedder
-(`run_opencode.ps1` → `poc/embed.ts`) with an SSH workspace driver (`poc/driver.ts`).
+(`run_opencode.ps1` → `poc/embed.ts`) with an SSH environment driver (`poc/driver.ts`).
 
 ## 1. Embedded host defaults to an isolated in-memory database
 
@@ -25,7 +25,7 @@ normal global DB (`~/.local/share/opencode/opencode.db`, migrated from legacy
   `database: { path: "<opencode.cacheDir>/opencode.db" }` to
   `EmbeddedHost.create`, replacing `:memory:` with persistent SQLite state
 
-## 2. Session placement fails for CLI-created sessions (event envelope shape)
+## 2. Session placement event handling (superseded)
 
 **Symptom:** sessions created by `opencode run --server …` were never placed into
 the ssh workspace; `failed to place session undefined: … NotFoundError … session.ts:54`.
@@ -35,8 +35,9 @@ payload fields live under `event.data`, not at the top level
 (`packages/schema/src/event.ts` `PayloadBase`). `embed.ts` read `event.sessionID`
 (undefined) instead of `event.data.sessionID`.
 
-**Fix (applied):** read `event.data.sessionID` in the placement subscriber.
-Verified: `session ses_e46d38b50ffeqkGMKDhBAts8lv placed into ssh workspace`.
+**Earlier fix:** read `event.data.sessionID` in the placement subscriber.
+This subscriber was removed by the direct Environment binding in finding #11;
+sessions no longer need placement events.
 
 ## 2b. Shell tool issued host-shell commands to the Linux guest
 
@@ -100,8 +101,8 @@ stdin mode, and exit code with stdout/stderr byte counts.
 ## 10. PyInstaller packaging of sandbox.py (frozen-mode pitfalls)
 
 `sandbox.exe` = PyInstaller onefile (351 MB: interpreter + deps + Ubuntu image +
-QEMU binaries + dist metadata). Four frozen-mode issues, all handled in
-`sandbox.py` / build flags:
+QEMU binaries + dist metadata). Four frozen-mode issues, all handled in the
+launcher modules / build flags:
 
 1. **Reaper fork bomb:** quicksand spawns QEMU as
    `[sys.executable, _reaper.py, "--", qemu...]`. Frozen, `sys.executable` is
@@ -112,7 +113,7 @@ QEMU binaries + dist metadata). Four frozen-mode issues, all handled in
    stdin, waits, then hard-kills QEMU. Also note the class is
    `VMProcessManager`, not `QemuProcess`.
 2. **`__file__` in temp dir:** PyInstaller onefile extracts to `%TEMP%\_MEIxxx`,
-   so `Path(__file__).parent` points at throwaway files. Fix: `_project_root()`
+   so `Path(__file__).parent` points at throwaway files. Fix: `launcher_dir()`
    returns `Path(sys.executable).parent` when frozen — `data/` and `ssh/` are
    created next to the exe.
 3. **Entry-point metadata:** image providers are discovered via the
@@ -192,34 +193,30 @@ why only the bun step crashed.
 - Not yet reported upstream (neither microsoft/quicksand nor qemu-project;
   searched both trackers — no existing issue for the Windows `cmd:` spawn failure).
 
-## 11. First-turn host leak: post-create session placement is racy
+## 11. Bind every Location directly to the SSH Environment
 
-**Symptom:** a fresh `opencode run` session executed its first Bash call on the
-Windows host (`uname -r` → `3.4.10-87d57229.x86_64`, the MSYS2/Git Bash kernel)
-instead of the VM (`6.8.0-147-generic`). Other sessions won the race and ran in
-the guest — nondeterministic.
+**Symptoms:** post-create placement could race the first tool call and execute it
+on the host. After sessions were born directly in an SSH workspace, live shell
+output still failed: the capture file grew while `/api/shell/<id>/output`
+returned 404.
 
-**Root cause:** the embedder placed sessions by subscribing to
-`SessionEvent.Created` and calling `sessions.move`. A move is only delivered at
-a "safe inbox boundary" of the session runner, so a session created
-implicit-local and promptly prompted runs its ENTIRE first turn on the host
-(`environment.ts` picks `makeLocalDriver` while `location.workspaceID` is
-unset). The bus event sometimes completes the move before the first prompt is
-admitted — sometimes not.
+**Root cause:** Location services are keyed by both `directory` and
+`workspaceID`, but shell HTTP routes accept `Location.PublicRef`, which omits
+`workspaceID`. Session tools wrote output in the workspace Location while shell
+polling opened a separate implicit-local Location. Final output still appeared
+because tool completion read from the original session-owned Shell service.
 
-**Why not rewrite the request body:** `POST /api/session` decodes its payload
-against `Location.PublicRef` = `Location.Ref` minus `workspaceID`
-(`packages/schema/src/location.ts`); effect `Schema.Struct` decode strips
-undeclared keys, so an injected `workspaceID` never reaches the handler.
-
-**Fix (embed.ts):** intercept the create in the `host.fetch` wrapper and call
-the core `host.sessions.create` (in-process API — full `Location.Ref` keeps
-`workspaceID`) with `location: { directory, workspaceID }`. The session is BORN
-in the workspace; the first drain resolves `workspace.connect()` and no boundary
-handoff exists. Synthesize the `{ data: session }` JSON response (the extra
-`workspaceID` key is stripped by the client decode). `parentID` creates
-(children inherit the parent's location) and explicit `id` adoptions pass
-through; the bus sweep remains as the fallback mover.
+**Fix (`embed.ts`):** replace the Location-scoped `Environment.node` with one
+SSH-backed Environment for every Location. Sessions remain ordinary
+directory-only sessions, so tool execution and `/api/shell` polling address the
+same Shell service. The workspace provider, create interception, placement
+subscriber/sweep, and custom `session_move` plugin are removed. Startup submits
+one migration for persisted sessions carrying the former workspace ID. Since
+directory-only shell invocations normally inherit `process.env`, the SSH driver
+also removes unchanged host variables before composing explicit `sandbox.env`
+and tool/session variables for the guest. POSIX adapters reduce known shell
+executables to their basename so host paths such as `/opt/homebrew/bin/bash` do
+not leak into the Linux guest command line.
 
 ## 12. Shell scanner rejects some compound prompts
 
@@ -257,8 +254,8 @@ IPv4-first Windows host this was developed on.
 "/home/pan/.local/bin/browse", args: ["mcp"] }` routed through the ssh driver,
 dying with exit code 127 in the VM.
 
-**Cause:** MCP servers discovered from host config are launched as workspace
-processes — i.e. inside the sandbox — where their host-install paths don't
+**Cause:** MCP servers discovered from host config are launched through the
+Location Environment — i.e. inside the sandbox — where their host-install paths don't
 exist.
 
 **Status: observed, not addressed.** Harmless for Read/Write/Shell (sessions
@@ -312,26 +309,29 @@ sandbox.py mounts its CWD at /data in the guest). PyInstaller lives in a
 ## 17. Sandbox initialization uses a tagged rolling image
 
 `sandbox.image` selects the Quicksand base image and `sandbox.imageTag` names
-the persistent save as `<image>-<imageTag>`. If that save is absent, startup
-uses a fresh base image. Every start runs `sandbox.initScript`, with
-`SANDBOX_LIFECYCLE=create` or `update`, before exposing the VM.
+the persistent save as `<image>-<imageTag>`. The explicit `--init` operation
+runs `sandbox.initScript` with `SANDBOX_LIFECYCLE=create` or `update`; normal
+startup requires and boots an already-initialized save without running it.
 
-After a successful lifecycle run, the provisioning VM stops, the complete disk
-is flattened to one qcow2 overlay, and it atomically replaces the tagged save.
-Temporary update/previous images are removed before a separate runtime VM boots,
-so only the final `<image>-<imageTag>` directory remains. A failed or interrupted
-update keeps or restores the previous valid image instead of leaving a partial
-save.
+`--init` stages the preserved `overlays/0.qcow2`, creates a fresh empty
+`overlays/1.qcow2` child, and boots that staged chain. Quicksand writes boot and
+script changes into its temporary runtime overlay; after shutdown that captured
+overlay is metadata-rebased directly onto layer 0 and installed as layer 1.
+Therefore layer 1 contains only changed clusters rather than a second full-disk
+copy. The completed directory atomically replaces the old tagged save; failures
+keep or restore the previous valid image.
 
-Flattening first converts the full chain to a standalone qcow2, then performs a
-safe rebase onto the packaged base image. A direct `qemu-img convert -B <base>`
-lost backing-chain data after a large apt transaction and produced a saved
-`/etc/passwd` full of NUL bytes (`sudo: you do not exist in the passwd database`).
+The earlier implementation converted the complete initialized chain to a
+standalone qcow2 and then rebased it onto layer 0. That preserved data but left
+almost every cluster allocated in layer 1, making it approximately as large as
+layer 0. Direct `qemu-img convert -B <base>` had previously lost backing-chain
+data after a large apt transaction. Capturing Quicksand's native write overlay
+and removing only its known-empty intermediate backing avoids both problems.
 
-The script's sibling `init/` directory is mounted at `/mnt/init` on every run.
-Quicksand excludes mounts from saves, so those files are not persisted unless
-the script copies them into the guest filesystem. Lifecycle scripts must be
-idempotent because `update` runs before every sandbox becomes ready.
+The script's sibling `init/` directory is mounted at `/mnt/init` only during
+`--init`. Quicksand excludes mounts from saves, so those files are not persisted
+unless the script copies them into the guest filesystem. Lifecycle scripts must
+be idempotent because explicit updates can be run repeatedly.
 
 ## 18. Closing the CLI event stream crashed the embedder
 
@@ -366,3 +366,20 @@ missing-entrypoint handling can then continue to the valid root plugin export.
 The change and its regression test live in
 `patches/opencode/resolve-module.patch`; `ensureRepo()` applies that tracked
 patch idempotently after checking out the configured OpenCode tag.
+
+## 20. The SMB workspace could lose directory enumeration
+
+**Symptom:** exact paths under `/data` remained readable, but `ls`, Python
+`os.listdir`, Git untracked-file discovery, and Maven resource discovery all
+returned no entries. Other CIFS mounts in the same VM still worked.
+
+**Root cause:** Quicksand's pure-Python SMB share for the large workspace hit
+`CIFS: server overflowed SMB3 credits`. A clean CIFS remount with `cache=none`
+and `noserverino` had the same behavior, proving that this was not stale client
+cache state.
+
+**Fix:** mount the runtime workspace through Quicksand's boot-time virtio-9p
+transport. Additional configured mounts remain CIFS. Startup now compares host
+and guest entry counts instead of treating a successful but empty `ls` as a
+healthy mount. A 9p probe verified complete enumeration and bidirectional
+create/delete visibility.

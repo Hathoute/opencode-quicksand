@@ -1,4 +1,4 @@
-/** SSH connection mechanics shared by the embedder and the workspace driver:
+/** SSH connection mechanics shared by the embedder and environment driver:
  * target identity, per-invocation argument assembly (including the host-key
  * verification tweak) and boot-time host-key pinning. Guest command
  * translation and the spawner stay in driver.ts. */
