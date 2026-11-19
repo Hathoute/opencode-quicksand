@@ -9,6 +9,13 @@ case "${SANDBOX_LIFECYCLE:-}" in
     ;;
 esac
 
+cat > /etc/apt/apt.conf.d/80-quicksand-retries <<'EOF'
+Acquire::Retries "10";
+Acquire::http::Timeout "20";
+Acquire::https::Timeout "20";
+Acquire::Queue-Mode "access";
+EOF
+
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
   openssh-server \
