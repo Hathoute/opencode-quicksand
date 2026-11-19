@@ -23,6 +23,10 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
   fuse-overlayfs \
   ripgrep
 
+install -m 0755 /mnt/init/configure-execution.py /usr/local/sbin/opencode-configure-execution
+printf 'Configuring sandbox execution account...\n'
+/usr/local/sbin/opencode-configure-execution >/dev/null
+
 bash /mnt/init/install-firewall.sh
 
 id podmanuser >/dev/null 2>&1 || useradd --create-home --shell /bin/bash podmanuser
@@ -42,6 +46,6 @@ EOF
 
 mkdir -p /run/sshd /etc/ssh/sshd_config.d /root/.ssh
 printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/99-demo.conf
-echo 'root:root' | chpasswd
+passwd --lock root
 chmod 700 /root/.ssh
 systemctl enable ssh

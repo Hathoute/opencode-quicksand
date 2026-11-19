@@ -35,17 +35,22 @@ const cacheDir = runtime.opencode.cacheDir
 mkdirSync(cacheDir, { recursive: true })
 const databaseFile = path.join(cacheDir, "opencode.db")
 const sshPortFile = path.join(runtime.sandbox.cacheDir, "ssh-port")
+const sshUserFile = path.join(runtime.sandbox.cacheDir, "ssh-user")
 if (!existsSync(sshPortFile))
   throw new Error(`sandbox SSH port file not found: ${sshPortFile}; start the sandbox first`)
+if (!existsSync(sshUserFile))
+  throw new Error(`sandbox SSH user file not found: ${sshUserFile}; start the sandbox first`)
 const sshPort = Number((await Bun.file(sshPortFile).text()).trim())
 if (!Number.isInteger(sshPort) || sshPort < 1 || sshPort > 65_535)
   throw new Error(`invalid sandbox SSH port in ${sshPortFile}`)
+const sshUser = (await Bun.file(sshUserFile).text()).trim()
+if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(sshUser)) throw new Error(`invalid sandbox SSH user in ${sshUserFile}`)
 
 // Quicksand allocates an internal SSH forward and publishes its host port.
 const sshTarget: SshTarget = {
   host: process.env.SSH_HOST ?? "localhost",
   port: sshPort,
-  user: process.env.SSH_USER ?? "root",
+  user: sshUser,
   keyFile: process.env.SSH_KEY ?? "",
 }
 

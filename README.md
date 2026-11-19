@@ -149,6 +149,8 @@ versioned.
 | `sandbox.initScript` | bash lifecycle executed only by the explicit `--init` operation |
 | `sandbox.cacheDir` | directory containing tagged sandbox images and runtime port files |
 | `sandbox.firewall.allowed_https` | HTTPS hostnames resolved during `--init` and installed into the guest nftables allowlist; DNS is limited to Quicksand's default `10.0.2.3` host proxy |
+| `sandbox.execution.user` | SSH/tool execution account as a POSIX name or numeric UID (default `"quicksand"`; root is reserved for debugging) |
+| `sandbox.execution.groups` | non-empty group names or numeric GIDs; the first is primary (default `["quicksand", "podman"]`) |
 | `sandbox.mounts` | additional host/guest directory mounts; relative host paths resolve from `config.jsonc` and are created automatically |
 | `sandbox.env` | default environment variables injected into every SSH-routed tool command |
 | `sandbox.portMapping` | list of non-SSH Quicksand forwards such as `{ "from": "Host(8080)", "to": "Guest(8080)" }`; SSH automatically uses the first free host port from `52222` |
@@ -190,6 +192,12 @@ The default init script installs Podman with rootless dependencies and creates
 `podmanuser` with subordinate UID/GID ranges, lingering, and a persistent
 runtime-directory rule. Run rootless commands with, for example,
 `runuser -l podmanuser -c 'podman info'`.
+
+Normal OpenCode tools connect over SSH as `sandbox.execution.user`. Every boot
+generates independent 20-character passwords for that account and root and
+prints them to the launcher terminal. Root remains available for manual
+debugging, while the sandbox MCP `execute_sudo` tool provides prompted root
+command execution.
 
 `EMBED_TARGET` remains an optional build-only override for cross-compilation.
 

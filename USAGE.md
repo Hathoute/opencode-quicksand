@@ -99,13 +99,18 @@ relative to the config file itself (`~` is supported).
     "firewall": {
       "allowed_https": []
     },
+    // SSH/tool identity. Names and numeric IDs are both accepted.
+    "execution": {
+      "user": "quicksand",
+      "groups": ["quicksand", "podman"]
+    },
     // Extra host→guest mounts (CWD is always mounted at /data; reserved).
     "mounts": [
-      { "host": "./cache/.m2", "guest": "/root/.m2" }
+      { "host": "./cache/.m2", "guest": "/home/quicksand/.m2" }
     ],
     // Environment variables injected into every guest command.
     "env": {
-      "MAVEN_OPTS": "-Dmaven.repo.local=/root/.m2"
+      "MAVEN_OPTS": "-Dmaven.repo.local=/home/quicksand/.m2"
     },
     // Extra port forwards; SSH is forwarded automatically.
     "portMapping": [
@@ -194,8 +199,8 @@ export SSH_KEY=/path/to/sandbox-*/ssh/quicksand_demo      # Windows: set SSH_KEY
 - `--workspace` — directory mounted at `/data` and used as every session's
   working directory (defaults to the current directory; keep it identical to
   the sandbox's start directory)
-- `SSH_KEY` env — the sandbox keypair; `SSH_USER` (default `root`) and
-  `SSH_HOST` (default `localhost`) are optional
+- `SSH_KEY` env — the sandbox keypair; `SSH_HOST` (default `localhost`) is optional.
+  The launcher publishes the resolved `sandbox.execution.user` for the driver
 - on boot it pins the VM's host key next to the keypair (`known_hosts`), so
   every agent tool call connects silently and verified
 

@@ -16,15 +16,19 @@ const runtime = await loadRuntimeConfig(
   configArgument === -1 ? path.resolve("config.jsonc") : process.argv[configArgument + 1],
 )
 const sshPortFile = path.join(runtime.sandbox.cacheDir, "ssh-port")
+const sshUserFile = path.join(runtime.sandbox.cacheDir, "ssh-user")
 if (!existsSync(sshPortFile)) throw new Error(`sandbox SSH port file not found: ${sshPortFile}`)
+if (!existsSync(sshUserFile)) throw new Error(`sandbox SSH user file not found: ${sshUserFile}`)
 const sshPort = Number((await Bun.file(sshPortFile).text()).trim())
 if (!Number.isInteger(sshPort) || sshPort < 1 || sshPort > 65_535)
   throw new Error(`invalid sandbox SSH port in ${sshPortFile}`)
+const sshUser = (await Bun.file(sshUserFile).text()).trim()
+if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(sshUser)) throw new Error(`invalid sandbox SSH user in ${sshUserFile}`)
 
 const target: SshTarget = {
   host: process.env.SSH_HOST ?? "localhost",
   port: sshPort,
-  user: process.env.SSH_USER ?? "root",
+  user: sshUser,
   keyFile: process.env.SSH_KEY ?? "",
 }
 

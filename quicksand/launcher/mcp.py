@@ -320,6 +320,10 @@ class SandboxMcpServer:
             "disk_size": self.settings.disk_size,
             "display_enabled": self.settings.enable_display,
             "vnc_enabled": self.sandbox.vnc_port is not None,
+            "execution": {
+                "user": self.settings.execution_user,
+                "groups": self.settings.execution_groups,
+            },
         }
         return _tool_result(environment)
 

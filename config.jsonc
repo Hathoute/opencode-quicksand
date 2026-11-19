@@ -20,11 +20,15 @@
     "firewall": {
       "allowed_https": []
     },
+    "execution": {
+      "user": "quicksand",
+      "groups": ["quicksand", "podman"]
+    },
     "mounts": [
-      { "host": "./cache/.m2", "guest": "/root/.m2" }
+      { "host": "./cache/.m2", "guest": "/home/quicksand/.m2" }
     ],
     "env": {
-      "MAVEN_OPTS": "-Dmaven.repo.local=/root/.m2"
+      "MAVEN_OPTS": "-Dmaven.repo.local=/home/quicksand/.m2"
     },
     "portMapping": [
       { "from": "Host(8080)", "to": "Guest(8080)" }

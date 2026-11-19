@@ -8,6 +8,6 @@ fi
 
 mkdir -p /run/sshd /etc/ssh/sshd_config.d /root/.ssh
 printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/99-demo.conf
-echo 'root:root' | chpasswd
+passwd --lock root
 chmod 700 /root/.ssh
 systemctl enable ssh

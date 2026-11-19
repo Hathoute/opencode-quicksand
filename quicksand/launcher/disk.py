@@ -1,5 +1,6 @@
 """Persistent QCOW2 base/init layer lifecycle."""
 
+import json
 import os
 import shlex
 import shutil
@@ -122,6 +123,8 @@ class DiskManager:
                 f"SANDBOX_LIFECYCLE={shlex.quote(lifecycle)}",
                 f"SANDBOX_IMAGE_TYPE={shlex.quote(self.settings.base_image)}",
                 f"SANDBOX_IMAGE_TAG={shlex.quote(self.settings.image_tag)}",
+                "SANDBOX_EXECUTION_USER=" + shlex.quote(json.dumps(self.settings.execution_user)),
+                "SANDBOX_EXECUTION_GROUPS=" + shlex.quote(json.dumps(self.settings.execution_groups)),
                 "SANDBOX_FIREWALL_ALLOWED_HTTPS_IPV4="
                 + shlex.quote(" ".join(https_addresses)),
                 "bash -s",

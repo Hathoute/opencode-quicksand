@@ -100,6 +100,9 @@ bun run start:sandbox
 - Creates and mounts every `sandbox.mounts[].host` directory at its guest path
   through virtio-9p, and injects `sandbox.env` into commands routed through the
   SSH workspace
+- Resolves `sandbox.execution.user` and `sandbox.execution.groups`, publishes
+  that non-root account for the SSH driver, installs its key, and prints fresh
+  20-character execution-user and root passwords on every boot
 - Serves `http://127.0.0.1:18081/mcp` from the launcher process and verifies
   that `execute_sudo` and `get_env` execute through the live `Sandbox` object
 - Interactive terminal: waits for **Enter** to stop. Background/CI (stdin EOF):
@@ -125,14 +128,15 @@ project root, so README.md is the sentinel):
 
 ```bash
 SSH_PORT=$(cat .quicksand/sandboxes/ssh-port)
+SSH_USER=$(cat .quicksand/sandboxes/ssh-user)
 ssh -i quicksand/ssh/quicksand_demo -p "$SSH_PORT" \
-  -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@127.0.0.1 \
+  -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$SSH_USER"@127.0.0.1 \
   "head -3 /data/README.md"
 # → # opencode-quicksand …
 ```
 
-The runtime file exists while the sandbox is running and contains its
-automatically selected SSH host port.
+The runtime files exist while the sandbox is running and contain its
+automatically selected SSH host port and resolved execution user.
 
 (`accept-new` keeps the first connection non-interactive: a fresh host has no
 known_hosts entry yet, and `BatchMode` alone would turn the host-key prompt
@@ -223,7 +227,8 @@ Verify results from both sides (the guest-side ssh check works from any host):
 Get-Content README.md -TotalCount 3
 # guest side
 $SshPort = Get-Content .quicksand/sandboxes/ssh-port
-ssh -i quicksand/ssh/quicksand_demo -p $SshPort root@127.0.0.1 "head -3 /data/README.md; wc -c /data/README.md"
+$SshUser = Get-Content .quicksand/sandboxes/ssh-user
+ssh -i quicksand/ssh/quicksand_demo -p $SshPort "${SshUser}@127.0.0.1" "head -3 /data/README.md; wc -c /data/README.md"
 ```
 
 ## 4. Driver-level streaming check (no opencode needed)

@@ -25,6 +25,12 @@ export const loadRuntimeConfig = async (file: string) => {
     }
   })
   const environment = object(sandbox.env ?? {}, "sandbox.env")
+  const execution = object(sandbox.execution ?? {}, "sandbox.execution")
+  const executionGroups = array(
+    execution.groups ?? ["quicksand", "podman"],
+    "sandbox.execution.groups",
+  )
+  if (executionGroups.length === 0) throw new Error("sandbox.execution.groups must not be empty")
   const firewall = object(sandbox.firewall ?? {}, "sandbox.firewall")
   const allowedHttps = array(
     firewall.allowed_https ?? [],
@@ -66,6 +72,12 @@ export const loadRuntimeConfig = async (file: string) => {
       initScript: resolve(base, string(sandbox.initScript, "sandbox.initScript")),
       cacheDir: resolve(base, string(sandbox.cacheDir, "sandbox.cacheDir")),
       firewall: { allowedHttps: [...new Set(allowedHttps)] },
+      execution: {
+        user: executionUser(execution.user ?? "quicksand"),
+        groups: executionGroups.map((value, index) =>
+          executionID(value, `sandbox.execution.groups[${index}]`),
+        ),
+      },
       mounts,
       env,
       portMapping,
@@ -108,6 +120,18 @@ function positiveInteger(value: unknown, name: string) {
 function boolean(value: unknown, name: string) {
   if (typeof value !== "boolean") throw new Error(`${name} must be a boolean`)
   return value
+}
+
+function executionID(value: unknown, name: string) {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2 ** 31 - 1) return value
+  if (typeof value === "string" && /^[a-z_][a-z0-9_-]{0,31}$/.test(value)) return value
+  throw new Error(`${name} must be a non-negative integer or POSIX name`)
+}
+
+function executionUser(value: unknown) {
+  const user = executionID(value, "sandbox.execution.user")
+  if (user === 0 || user === "root") throw new Error("sandbox.execution.user must not be root")
+  return user
 }
 
 function imageTag(value: unknown, name: string) {

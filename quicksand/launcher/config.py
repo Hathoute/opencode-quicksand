@@ -7,6 +7,7 @@ from pathlib import Path
 
 PortMapping = tuple[str, int, str, int]
 DirectoryMount = tuple[Path, str]
+ExecutionID = int | str
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,8 @@ class SandboxSettings:
     firewall_allowed_https: list[str]
     port_mappings: list[PortMapping]
     mounts: list[DirectoryMount]
+    execution_user: ExecutionID
+    execution_groups: list[ExecutionID]
     cpus: int
     memory: str
     disk_size: str
@@ -43,6 +46,7 @@ def load_config(file: Path) -> SandboxSettings:
         init_script = sandbox["initScript"]
         cache_dir = sandbox["cacheDir"]
         firewall_config = sandbox.get("firewall", {})
+        execution_config = sandbox.get("execution", {})
         mount_config = sandbox.get("mounts", [])
         environment = sandbox.get("env", {})
         port_mapping = sandbox["portMapping"]
@@ -78,6 +82,8 @@ def load_config(file: Path) -> SandboxSettings:
         firewall_allowed_https=_parse_firewall(firewall_config),
         port_mappings=_parse_port_mappings(port_mapping),
         mounts=_parse_mounts(mount_config, file.parent),
+        execution_user=_parse_execution_user(execution_config),
+        execution_groups=_parse_execution_groups(execution_config),
         cpus=cpus,
         memory=memory,
         disk_size=disk_size,
@@ -119,6 +125,43 @@ def _parse_firewall(value: object) -> list[str]:
         if hostname not in hostnames:
             hostnames.append(hostname)
     return hostnames
+
+
+def _parse_execution_user(value: object) -> ExecutionID:
+    execution = _execution_object(value)
+    user = _parse_execution_id(execution.get("user", "quicksand"), "sandbox.execution.user")
+    if user in {0, "root"}:
+        raise ValueError("sandbox.execution.user must not be root")
+    return user
+
+
+def _parse_execution_groups(value: object) -> list[ExecutionID]:
+    execution = _execution_object(value)
+    groups = execution.get("groups", ["quicksand", "podman"])
+    if not isinstance(groups, list) or not groups:
+        raise ValueError("sandbox.execution.groups must be a non-empty array")
+    return [
+        _parse_execution_id(group, f"sandbox.execution.groups[{index}]")
+        for index, group in enumerate(groups)
+    ]
+
+
+def _execution_object(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise ValueError("sandbox.execution must be an object")
+    return value
+
+
+def _parse_execution_id(value: object, name: str) -> ExecutionID:
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a non-negative integer or POSIX name")
+    if isinstance(value, int):
+        if value < 0 or value > 2**31 - 1:
+            raise ValueError(f"{name} integer must be between 0 and {2**31 - 1}")
+        return value
+    if isinstance(value, str) and re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", value):
+        return value
+    raise ValueError(f"{name} must be a non-negative integer or POSIX name")
 
 
 def _parse_port_mappings(value: object) -> list[PortMapping]:
