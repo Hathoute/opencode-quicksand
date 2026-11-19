@@ -102,6 +102,15 @@ async def run_runtime(
                     + (configured.stderr or configured.stdout)
                 )
             execution_user = configured.stdout.strip().splitlines()[-1]
+            git_config = await sandbox.execute(
+                "git config --global core.preloadIndex false",
+                user=execution_user,
+                timeout=30,
+            )
+            if git_config.exit_code != 0:
+                raise RuntimeError(
+                    f"failed to configure Git for virtio-9p: {git_config.stderr or git_config.stdout}"
+                )
             alphabet = string.ascii_letters + string.digits
             execution_password = "".join(secrets.choice(alphabet) for _ in range(20))
             root_password = "".join(secrets.choice(alphabet) for _ in range(20))

@@ -19,6 +19,7 @@ EOF
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
   openssh-server \
+  git \
   openjdk-21-jdk \
   maven \
   nodejs \
@@ -32,7 +33,8 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
 
 install -m 0755 /mnt/init/configure-execution.py /usr/local/sbin/opencode-configure-execution
 printf 'Configuring sandbox execution account...\n'
-/usr/local/sbin/opencode-configure-execution >/dev/null
+execution_user="$(/usr/local/sbin/opencode-configure-execution)"
+runuser -u "$execution_user" -- git config --global core.preloadIndex false
 
 bash /mnt/init/install-firewall.sh
 
