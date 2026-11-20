@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import posixpath
 import shlex
 import sys
@@ -33,6 +34,11 @@ _TOOLS = [
                 "working_directory": {
                     "type": "string",
                     "description": "Existing absolute working directory inside the sandbox.",
+                },
+                "timeout": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Command timeout in seconds. Defaults to 120.",
                 },
             },
             "required": ["command", "working_directory"],
@@ -264,15 +270,25 @@ class SandboxMcpServer:
         return {"jsonrpc": "2.0", "id": request_id, "result": result}
 
     async def _execute_sudo(self, arguments: dict[str, Any]) -> dict[str, Any]:
-        if set(arguments) - {"command", "working_directory"}:
+        if set(arguments) - {"command", "working_directory", "timeout"}:
             return _tool_error("execute_sudo received unsupported arguments")
         command = arguments.get("command")
         working_directory = arguments.get("working_directory")
+        timeout = arguments.get("timeout", 120)
         if not isinstance(command, str) or not command.strip():
             return _tool_error("command must be a non-empty string")
         if not isinstance(working_directory, str) or not working_directory.startswith("/"):
             return _tool_error("working_directory must be an absolute sandbox path")
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            return _tool_error("timeout must be a positive number of seconds")
         directory = posixpath.normpath(working_directory)
+        stdout_parts: list[str] = []
+        stderr_parts: list[str] = []
 
         try:
             completed = await self.sandbox.execute(
@@ -280,18 +296,44 @@ class SandboxMcpServer:
                 cwd=directory,
                 shell="/bin/bash",
                 user="root",
-                timeout=3600,
+                timeout=timeout,
+                on_stdout=stdout_parts.append,
+                on_stderr=stderr_parts.append,
             )
+        except TimeoutError:
+            result = {
+                "command": command,
+                "working_directory": directory,
+                "timeout": timeout,
+                "timed_out": True,
+                "exit_code": -1,
+                "stdout": "".join(stdout_parts),
+                "stderr": "".join(stderr_parts),
+                "error": f"command timed out after {timeout} seconds",
+            }
+            return _tool_result(result, is_error=True)
         except Exception as error:
             return _tool_error(str(error))
 
+        agent_error = completed.stderr if completed.exit_code == -1 else ""
+        timed_out = completed.exit_code == -1 and (
+            "timeout" in agent_error.lower() or "timed out" in agent_error.lower()
+        )
+        stdout = "".join(stdout_parts) if stdout_parts else completed.stdout
+        stderr = "".join(stderr_parts)
+        if not stderr_parts and not agent_error:
+            stderr = completed.stderr
         result = {
             "command": command,
             "working_directory": directory,
+            "timeout": timeout,
+            "timed_out": timed_out,
             "exit_code": completed.exit_code,
-            "stdout": completed.stdout,
-            "stderr": completed.stderr,
+            "stdout": stdout,
+            "stderr": stderr,
         }
+        if agent_error:
+            result["error"] = agent_error
         return _tool_result(result, is_error=completed.exit_code != 0)
 
     async def _get_env(self, arguments: dict[str, Any]) -> dict[str, Any]:
