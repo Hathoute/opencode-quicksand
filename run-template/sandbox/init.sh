@@ -29,7 +29,8 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
   uidmap \
   slirp4netns \
   fuse-overlayfs \
-  ripgrep
+  ripgrep \
+  systemd-timesyncd
 
 install -m 0755 /mnt/init/configure-execution.py /usr/local/sbin/opencode-configure-execution
 printf 'Configuring sandbox execution account...\n'
@@ -37,6 +38,16 @@ execution_user="$(/usr/local/sbin/opencode-configure-execution)"
 runuser -u "$execution_user" -- git config --global core.preloadIndex false
 
 bash /mnt/init/install-firewall.sh
+
+# Use the Paris Observatory servers as the primary and fallback time sources.
+install -d -m 0755 /etc/systemd/timesyncd.conf.d
+cat > /etc/systemd/timesyncd.conf.d/10-opencode-timesync.conf <<'EOF'
+[Time]
+NTP=145.238.80.80
+FallbackNTP=145.238.80.83
+EOF
+systemctl enable systemd-timesyncd.service
+timedatectl set-ntp true
 
 id podmanuser >/dev/null 2>&1 || useradd --create-home --shell /bin/bash podmanuser
 grep -q '^podmanuser:' /etc/subuid || usermod --add-subuids 100000-165535 podmanuser

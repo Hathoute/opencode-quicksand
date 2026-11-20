@@ -94,7 +94,8 @@ bun run start:sandbox
 - Uses Quicksand's default `10.0.2.3` host DNS proxy and, during `--init`,
   resolves `sandbox.firewall.allowed_https` on the host before installing a
   default-drop nftables output policy allowing only SSH replies, that DNS
-  proxy, and HTTPS to the resolved IPv4 set
+  proxy, NTP over UDP port 123 to `145.238.80.80` and `145.238.80.83`, and
+  HTTPS to the resolved IPv4 set
 - With `sandbox.enableDisplay: true`, enables the QEMU display, publishes the
   live port in `sandbox.cacheDir/vnc-port`, and writes `desktop.png` there
 - Creates and mounts every `sandbox.mounts[].host` directory at its guest path
@@ -112,6 +113,10 @@ bun run start:sandbox
   fail later as expected.
 - The default image includes rootless Podman for `podmanuser`; verify with
   `runuser -l podmanuser -c 'podman info'`
+- `systemd-timesyncd` uses `145.238.80.80` as its primary NTP server and
+  `145.238.80.83` as its fallback; inspect the effective configuration with
+  `systemd-analyze cat-config systemd/timesyncd.conf`, then verify synchronization
+  with `timedatectl show --property=NTP --property=NTPSynchronized`
 - `start:opencode` prints `OpenCode init is ready`; verify the gateway at
   `http://127.0.0.1:18080/healthz`. Shutdown must print
   `Stopping OpenCode init shell gracefully...` before closing the sandbox

@@ -188,9 +188,13 @@ cleanup registered with `trap ... EXIT` to run. The default script starts
 `http://127.0.0.1:18080/gitlab/mcp`. The template `.env` contains no secrets;
 set `GITLAB_PERSONAL_ACCESS_TOKEN` in the ignored runtime copy before starting.
 
-The default init script installs Podman with rootless dependencies and creates
-`podmanuser` with subordinate UID/GID ranges, lingering, and a persistent
-runtime-directory rule. Run rootless commands with, for example,
+The default init script enables Ubuntu's `systemd-timesyncd` service and
+configures Paris Observatory's `145.238.80.80` as its primary NTP server and
+`145.238.80.83` as its fallback. The nftables policy permits UDP port 123 only
+to those addresses.
+It also installs Podman with rootless dependencies and creates `podmanuser`
+with subordinate UID/GID ranges, lingering, and a persistent runtime-directory
+rule. Run rootless commands with, for example,
 `runuser -l podmanuser -c 'podman info'`.
 
 Normal OpenCode tools connect over SSH as `sandbox.execution.user`. Every boot

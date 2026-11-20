@@ -16,6 +16,7 @@ table inet opencode {
         ct state established,related counter accept
         tcp sport 22 counter accept
         ip daddr 10.0.2.3 meta l4proto { tcp, udp } th dport 53 counter accept
+        ip daddr { 145.238.80.80, 145.238.80.83 } udp dport 123 counter accept
         ip daddr @approved_https_v4 tcp dport 443 counter accept
 
         limit rate 5/second log prefix "opencode denied: "
