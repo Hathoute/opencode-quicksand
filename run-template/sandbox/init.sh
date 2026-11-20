@@ -26,6 +26,8 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
   npm \
   nftables \
   podman \
+  podman-compose \
+  podman-docker \
   uidmap \
   slirp4netns \
   fuse-overlayfs \

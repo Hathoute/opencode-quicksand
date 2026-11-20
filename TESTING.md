@@ -113,6 +113,8 @@ bun run start:sandbox
   fail later as expected.
 - The default image includes rootless Podman for `podmanuser`; verify with
   `runuser -l podmanuser -c 'podman info'`
+- `podman-compose` and the `podman-docker` shim are installed; verify Compose
+  compatibility with `docker compose version`
 - `systemd-timesyncd` uses `145.238.80.80` as its primary NTP server and
   `145.238.80.83` as its fallback; inspect the effective configuration with
   `systemd-analyze cat-config systemd/timesyncd.conf`, then verify synchronization

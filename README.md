@@ -192,9 +192,10 @@ The default init script enables Ubuntu's `systemd-timesyncd` service and
 configures Paris Observatory's `145.238.80.80` as its primary NTP server and
 `145.238.80.83` as its fallback. The nftables policy permits UDP port 123 only
 to those addresses.
-It also installs Podman with rootless dependencies and creates `podmanuser`
-with subordinate UID/GID ranges, lingering, and a persistent runtime-directory
-rule. Run rootless commands with, for example,
+It also installs Podman, `podman-compose`, and the `podman-docker` CLI shim, so
+Compose workloads can use either `podman-compose` or `docker compose`. The init
+script creates `podmanuser` with subordinate UID/GID ranges, lingering, and a
+persistent runtime-directory rule. Run rootless commands with, for example,
 `runuser -l podmanuser -c 'podman info'`.
 
 Normal OpenCode tools connect over SSH as `sandbox.execution.user`. Every boot
