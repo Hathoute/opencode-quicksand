@@ -10,6 +10,7 @@ import path from "path"
 import { $ } from "bun"
 import { DIST_DIR, PROJECT_ROOT, SANDBOX_DIR, ensureUv, exeSuffix, platformSlug } from "./common"
 import { CONFIG_FILE } from "./config"
+import { checkFlavorStage } from "./check-flavor-stage"
 
 ensureUv()
 
@@ -177,6 +178,8 @@ if (flavor === "all") {
   const bundled = Bun.JSONC.parse(await Bun.file(CONFIG_FILE).text())
   bundled.sandbox.image = IMAGE_PROVIDER[flavor]
   await Bun.write(path.join(stage, "config.jsonc"), `${JSON.stringify(bundled, null, 2)}\n`)
+
+  checkFlavorStage(stage, IMAGE_PROVIDER[flavor])
 
   const zip = path.join(DIST_DIR, `sandbox-${flavor}.zip`)
   rmSync(zip, { force: true })

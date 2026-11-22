@@ -90,7 +90,9 @@ required.
 ```bash
 bun run build:embed                          # → build/dist/embed-<os>-<arch>[.exe]
 EMBED_TARGET=windows-x64 bun run build:embed # cross-compiles from any host
-bun run build:sandbox                        # → build/dist/sandbox-<os>-<arch>[.exe]
+bun run build:sandbox ubuntu                 # → build/dist/sandbox-ubuntu.zip (staged flavor zip)
+bun run build:sandbox ubuntu-desktop         # → build/dist/sandbox-ubuntu-desktop.zip
+bun run build:sandbox                        # → combined local-dev bundle (both image wheels)
 bun run build:all
 ```
 
@@ -101,13 +103,18 @@ bun run build:all
   pty binary of the *target* platform is force-installed and embedded via the
   same plugin upstream uses. Reads `config.jsonc` from its start directory by
   default; pass `--config <file>` to use another file.
-- `sandbox-*` (~330 MB folder, shipped as a zip): PyInstaller **onedir** with
-  interpreter + deps + Ubuntu image + QEMU binaries, built in the uv-managed
-  `build` dependency-group. PyInstaller cannot cross-compile — build on the
-  target platform (CI does). Reads `config.jsonc` from its start directory by
-  default; pass `--config <file>`. `--init` rebuilds the tagged image's
-  initialized delta and exits; a normal run only boots the existing image.
-  The VM mounts the current working directory at `/data` with virtio-9p. Nothing extracts to
+- `sandbox-<flavor>.zip` (~250-350 MB): PyInstaller **onedir** staged as a
+  self-contained flavor distribution — `bin/` (sandbox launcher with
+  interpreter + the flavor's image wheel + QEMU binaries, plus a copy of the
+  platform embed exe), `config.jsonc` preset to the flavor's provider
+  (`ubuntu` / `ubuntu-desktop`), and the `run/` configuration tree. Built in
+  the uv-managed `build` dependency-group; a ≥100 MB gate refuses to ship a
+  bundle without the VM image. PyInstaller cannot cross-compile — build on
+  the target platform (CI does). Extract, `cd` into `sandbox-<flavor>/`, run
+  `bin/sandbox --config config.jsonc` (`--init` rebuilds the tagged image's
+  initialized delta and exits; a normal run only boots the existing image).
+  The VM mounts the current working directory at `/data` (virtio-9p on
+  Linux/macOS, CIFS via a pinned SMB relay on Windows). Nothing extracts to
   the temp dir at runtime (onedir executes in place, so machines whose policy
   blocks executing from `%TEMP%` — WinError 1260 — work too).
 
@@ -120,7 +127,7 @@ bun run build:all
 | `bun run start:sandbox` | boots the already-initialized tagged image and holds the VM open |
 | `bun run start:embed` | fetches `opencode.tag`, syncs `opencode/*.ts` → `build/opencode/poc`, installs dependencies, and starts the embedder |
 | `bun run build:embed` | compiles `embed-<target>` for `EMBED_TARGET` (windows-x64, linux-x64, linux-arm64; default: host) |
-| `bun run build:sandbox` | `uv sync --frozen --group build`, warm the quicksand fat wheels from the quicksand index, then PyInstaller **onedir** as `sandbox-<os>-<arch>/` + `sandbox-<os>-<arch>.zip` |
+| `bun run build:sandbox` | flavor argument `ubuntu` / `ubuntu-desktop` stages `sandbox-<flavor>/` (bin/, config.jsonc, run/) and zips it; no argument builds the combined local-dev bundle. Warm the quicksand fat wheels from the quicksand index, then PyInstaller **onedir** |
 | `bun run build:all` | both (host target) |
 
 ## Configuration
@@ -221,11 +228,18 @@ vncviewer "127.0.0.1::$(cat ~/.opencode-quicksand/.quicksand/sandboxes/vnc-port)
 a **draft GitHub Release** with all binaries + checksums, or run it via
 `workflow_dispatch` to produce artifacts only:
 
-- `embed` job: one Linux runner cross-compiles `embed-windows-x64.exe`,
-  `embed-linux-x64`, `embed-linux-arm64`, `embed-macos-arm64`
 - `sandbox` job: native runners (`windows-latest`, `ubuntu-latest`,
-  `ubuntu-24.04-arm`, `macos-15`) build `sandbox-<os>-<arch>` with `setup-uv`
-  caching the ~400 MB quicksand wheels
+  `ubuntu-24.04-arm`, `macos-15`), each with `setup-uv` caching the ~400 MB
+  quicksand wheels, build the platform embedder once and then **both sandbox
+  flavors** (`bun run build:sandbox ubuntu`, `bun run build:sandbox
+  ubuntu-desktop`)
+- each runner uploads one `sandbox-<os-arch>` artifact holding
+  `sandbox-ubuntu.zip` + `sandbox-ubuntu-desktop.zip` (+ checksums); on tag
+  pushes the release job re-suffixes them to
+  `sandbox-<flavor>-<os-arch>.zip` so the flat release file list cannot
+  collide, and regenerates `checksums.txt`
+- every zip is self-contained: `bin/{embed,sandbox}[.exe]`, `config.jsonc`
+  preset to the flavor's provider, and `run/` from `run-template/`
 
 macOS arm64 release binaries are built in CI but have not yet been exercised
 on Apple hardware.
