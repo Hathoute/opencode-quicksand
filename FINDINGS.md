@@ -383,3 +383,70 @@ directories through Quicksand's boot-time virtio-9p transport. Startup now
 compares host and guest entry counts instead of treating a successful but empty
 `ls` as a healthy mount. A 9p probe verified complete enumeration and
 bidirectional create/delete visibility.
+
+## 21. The 2026-11-18..20 sandbox changes broke Windows hosts (first boot since 11-11)
+
+The first full verification run after the networking/MCP/identity commits
+found five independent Windows-host regressions; every one failed before or
+during boot, so `start:sandbox` / `init:sandbox` produced no working VM at all.
+
+**a. 9p mounts abort QEMU (no fsdev in the Windows wheel).** The launcher
+passes `type="9p"` for `/data`, `/mnt/init`, and configured mounts. The
+Windows QEMU wheel (quicksand-qemu 0.5.12) is built without virtfs: QEMU dies
+at argument parsing with `-fsdev ...: fsdev support is disabled` (exit 1,
+empty stderr/console, before any agent connection). 9p stays correct on
+POSIX, where finding #20's fix relies on it.
+
+**Fix (`quicksand/launcher/util.py`):** `mount_type()` returns `"9p"` on POSIX
+and `"cifs"` on Windows; used by `disk.py`, `runtime.py`, and `sandbox.py`.
+The #20 entry-count mount check stays as the enumeration tripwire (verified
+96/96 entries through CIFS).
+
+**b. `core.autocrlf` poisons the init script.** With `autocrlf=true` (the
+Git-for-Windows default), `run-template/sandbox/init.sh` materializes with
+CRLF endings; the guest's `bash -s` rejects `set -euo pipefail\r` (`pipefail:
+invalid option name`). `install-firewall.sh` / `configure-execution.py`
+inherit the same poison from the init mount.
+
+**Fix:** `disk.py::_run_init_script` strips `\r\n` from the streamed script;
+a new `.gitattributes` pins `run-template/** text eol=lf` so future checkouts
+keep LF on disk.
+
+**c. The nftables policy drops the Windows SMB relay.** Windows CIFS mounts
+reach the host SMB server through the slirp gateway (`10.0.2.2:<port>`,
+FINDINGS #5), but the default-drop output policy installed at init (de7f595)
+has no rule for it: boot fails with `mount error(115)` on the second share.
+Proven in-guest: `/dev/tcp/10.0.2.2/<port>` is BLOCKED with the table loaded
+(dropped-packet counter increments) and REACHABLE after
+`nft delete table inet opencode`.
+
+**Fix:** the launcher pins the relay port (`SMB_RELAY_PORT = 42445`,
+`patch_windows_smb()` monkeypatches `QuicksandSMBTCPServer.start` the same way
+`patch_frozen_qemu` wraps the QEMU spawner) and passes
+`SANDBOX_SMB_RELAY_PORT` to the init script; `install-firewall.sh` renders an
+`ip daddr 10.0.2.2 tcp dport <port> counter accept` rule into the policy
+(absent on POSIX, whose boot mounts are 9p). The same patch appends `noperm`
+to `MountOptions.cifs_opts`: without SMB unix extensions every mounted file
+maps to root:root 0755, so the execution user could not write `/data` at all
+before this.
+
+**d. `/.dockerenv` makes systemd treat the VM as a container.** The
+quicksand-ubuntu wheel's base image carries a `/.dockerenv` artifact (dated
+Nov 2, from its container-built origin). `systemd-detect-virt` therefore
+reports `docker`, `ConditionVirtualization=!container` is unmet, and
+`systemd-timesyncd` is skipped at every boot: `NTPSynchronized=no` forever
+even though de7f595's config was installed. **Fix:** `init.sh` removes the
+file before enabling timesyncd (verified: `systemd-detect-virt` now reports
+`microsoft`, timesyncd active, NTP synchronized).
+
+**e. `docker compose version` crashed on Python 3.12.** The podman-docker
+shim delegates to Ubuntu's python `docker-compose` 1.29.2, which imports
+`distutils` — removed in Python 3.12 (`ModuleNotFoundError`). **Fix:**
+`init.sh` installs `python3-setuptools` (verified: version prints, exit 0).
+
+**Bonus (gateway, not sandbox):** `run/opencode/init.sh` passed `$$` to
+supergateway `--exitWithProcess`; on Windows hosts that is an MSYS-emulated
+pid invisible to native Node ("process 1001 is not running"), so the gateway
+aborted instantly. The script now translates `$$` through `ps -W`'s WINPID
+column and falls back to `$$` on POSIX (`healthz: 200 ok` verified).
+

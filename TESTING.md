@@ -23,16 +23,21 @@ installed Quicksand image provider. The **host** support matrix is:
 
 | Piece | Windows | Linux | macOS |
 |-------|---------|-------|-------|
-| 1 · sandbox VM (`bun run start:sandbox`) | ✅ | ✅ verified | ✅ quicksand ships QEMU + image wheels for all three OSes |
-| 2 · embedder (`bun run start:embed`) | ✅ | ✅ verified | ✅ bun scripts are portable; the `effect` junction becomes a plain symlink |
-| 3 · agent tools in the VM (`opencode run`) | ✅ | ✅ verified end-to-end (shell, Write, Read all executed in the guest) | ⚠️ adapter implemented (`driver-macos.ts`), not yet exercised |
-| Driver-level streaming check | ✅ | ✅ verified (lines ~2s apart, not burst) | ⚠️ same adapter, untested |
+| 1 · sandbox VM (`bun run start:sandbox`) | ✅ verified | ✅ verified | ✅ quicksand ships QEMU + image wheels for all three OSes |
+| 2 · embedder (`bun run start:embed`) | ✅ verified | ✅ verified | ✅ bun scripts are portable; the `effect` junction becomes a plain symlink |
+| 3 · agent tools in the VM (`opencode run`) | ✅ verified end-to-end (shell, Write, Read all executed in the guest; write-through to the host confirmed) | ✅ verified end-to-end (shell, Write, Read all executed in the guest) | ⚠️ adapter implemented (`driver-macos.ts`), not yet exercised |
+| Driver-level streaming check | ✅ verified (lines ~2s apart, not burst) | ✅ verified (lines ~2s apart, not burst) | ⚠️ same adapter, untested |
 | Standalone packaging (`build:*`) | ✅ exercised | ✅ verified: embed cross-compiles all targets from one host, sandbox built via uv | ⚠️ CI builds macos-arm64 binaries; not yet exercised on Apple hardware |
 
 "Verified" = exercised end-to-end on that host OS. The POSIX adapters
 (`driver-linux.ts`, `driver-macos.ts`) were originally throwing stubs; the
 Linux one is now implemented and verified, macOS is implemented by symmetry
 but has not been run on Apple hardware.
+
+Windows-host specifics (FINDINGS.md #21): the guest QEMU wheel has no 9p
+support, so the launcher mounts everything through CIFS — the SMB relay is
+pinned to host port 42445 and the init-time firewall allowlists it, and the
+CIFS options carry `noperm` so the execution user can write `/data`.
 
 Prerequisites (one-time):
 
@@ -317,6 +322,13 @@ bun run build:all
 | `command not found` for a Windows path in the guest (Windows) | old `driver.ts` without `guestShell()`; resync + restart |
 | Tool call fails with `Portable shell scanner cannot analyze command: invalid-structure` | prompt asked the model to run a `;` chain with unicode punctuation (FINDINGS.md #12); use single commands or `&&` chains |
 | First tool call of a session ran on the host, e.g. MSYS2 `uname -r` (Windows) | old `embed.ts` without born-in-workspace create interception (FINDINGS.md #11); resync + restart |
+| QEMU exits 1 instantly, empty stderr/console, `fsdev support is disabled` | 9p mount on the Windows QEMU wheel (no virtfs); update the launcher — `mount_type()` now picks CIFS on Windows (FINDINGS.md #21a) |
+| Guest `bash: set: pipefail: invalid option name` during `--init` | CRLF init script from a `core.autocrlf` checkout; the launcher now strips CRLF and `.gitattributes` pins LF for `run-template/**` (FINDINGS.md #21b) |
+| `mount error(115)` on a CIFS share at boot | the init-time nftables policy drops the guest → `10.0.2.2:<SMB relay>`; the launcher pins the relay to 42445 and `install-firewall.sh` allowlists it — rebuild the image with `--init` so layer 1 picks up the rule (FINDINGS.md #21c) |
+| Execution user gets `Permission denied` writing `/data` (Windows) | CIFS without unix extensions maps files to root:root; the launcher appends `noperm` — restart the sandbox (FINDINGS.md #21c) |
+| `NTPSynchronized=no` forever, timesyncd `ConditionVirtualization=!container` unmet | base image carries `/.dockerenv`, so `systemd-detect-virt` reports docker; re-init removes it (FINDINGS.md #21d) |
+| `docker compose version`: `ModuleNotFoundError: No module named 'distutils'` | python docker-compose on Python 3.12; re-init installs `python3-setuptools` (FINDINGS.md #21e) |
+| Supergateway exits immediately with `--exitWithProcess: process ... is not running` (Windows) | MSYS `$$` is invisible to native Node; updated `init.sh` translates it via `ps -W` (FINDINGS.md #21) |
 | `bun install` dies with `NativeCommandError` (Windows PowerShell 5.1) | run through the bun scripts (they wrap native commands; FINDINGS.md #4) |
 | Mount fails at VM boot with `Host is down` (Windows) | sandbox not started with `NetworkMode.FULL` (`quicksand/sandbox.py` handles this; FINDINGS.md #5) |
 | Writes produce empty files / Edit hangs | old `driver.ts` without stdin wiring; resync + restart (FINDINGS.md #9) |

@@ -16,6 +16,8 @@ Acquire::https::Timeout "20";
 Acquire::Queue-Mode "access";
 EOF
 
+# python3-setuptools backports distutils for Ubuntu's python docker-compose
+# (removed in Python 3.12), which the podman-docker shim delegates to.
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
   openssh-server \
@@ -32,6 +34,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
   slirp4netns \
   fuse-overlayfs \
   ripgrep \
+  python3-setuptools \
   systemd-timesyncd
 
 install -m 0755 /mnt/init/configure-execution.py /usr/local/sbin/opencode-configure-execution
@@ -42,6 +45,10 @@ runuser -u "$execution_user" -- git config --global core.preloadIndex false
 bash /mnt/init/install-firewall.sh
 
 # Use the Paris Observatory servers as the primary and fallback time sources.
+# The base image was built inside a container and carries /.dockerenv, which
+# makes systemd-detect-virt report "docker"; container-conditioned services
+# such as systemd-timesyncd are then skipped at every boot and NTP never runs.
+rm -f /.dockerenv
 install -d -m 0755 /etc/systemd/timesyncd.conf.d
 cat > /etc/systemd/timesyncd.conf.d/10-opencode-timesync.conf <<'EOF'
 [Time]

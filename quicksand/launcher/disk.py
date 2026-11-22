@@ -14,6 +14,7 @@ from quicksand import Mount, NetworkMode, Sandbox
 
 from .config import SandboxSettings
 from .network import resolve_https_ipv4
+from .util import mount_type, SMB_RELAY_PORT
 
 
 @dataclass(frozen=True)
@@ -68,7 +69,7 @@ class DiskManager:
                     memory=self.settings.memory,
                     disk_size=self.settings.disk_size,
                     mounts=[
-                        Mount(str(init_mount_dir), "/mnt/init", type="9p"),
+                        Mount(str(init_mount_dir), "/mnt/init", type=mount_type()),
                         *self.configured_mounts,
                     ],
                 ) as sandbox:
@@ -118,21 +119,25 @@ class DiskManager:
     async def _run_init_script(self, sandbox: Sandbox, lifecycle: str) -> None:
         print(f"Running {self.settings.init_script} ({lifecycle})...")
         https_addresses = resolve_https_ipv4(self.settings.firewall_allowed_https)
-        command = " ".join(
-            [
-                f"SANDBOX_LIFECYCLE={shlex.quote(lifecycle)}",
-                f"SANDBOX_IMAGE_TYPE={shlex.quote(self.settings.base_image)}",
-                f"SANDBOX_IMAGE_TAG={shlex.quote(self.settings.image_tag)}",
-                "SANDBOX_EXECUTION_USER=" + shlex.quote(json.dumps(self.settings.execution_user)),
-                "SANDBOX_EXECUTION_GROUPS=" + shlex.quote(json.dumps(self.settings.execution_groups)),
-                "SANDBOX_FIREWALL_ALLOWED_HTTPS_IPV4="
-                + shlex.quote(" ".join(https_addresses)),
-                "bash -s",
-            ]
-        )
+        variables = [
+            f"SANDBOX_LIFECYCLE={shlex.quote(lifecycle)}",
+            f"SANDBOX_IMAGE_TYPE={shlex.quote(self.settings.base_image)}",
+            f"SANDBOX_IMAGE_TAG={shlex.quote(self.settings.image_tag)}",
+            "SANDBOX_EXECUTION_USER=" + shlex.quote(json.dumps(self.settings.execution_user)),
+            "SANDBOX_EXECUTION_GROUPS=" + shlex.quote(json.dumps(self.settings.execution_groups)),
+            "SANDBOX_FIREWALL_ALLOWED_HTTPS_IPV4="
+            + shlex.quote(" ".join(https_addresses)),
+        ]
+        if sys.platform == "win32":
+            # The pinned SMB relay port; install-firewall.sh allowlists it in
+            # the guest policy so boot-time CIFS mounts survive the firewall.
+            variables.append(f"SANDBOX_SMB_RELAY_PORT={shlex.quote(str(SMB_RELAY_PORT))}")
+        command = " ".join([*variables, "bash -s"])
         result = await sandbox.execute(
             command,
-            stdin=self.settings.init_script.read_bytes(),
+            # Windows checkouts with core.autocrlf give the script CRLF endings,
+            # which guest bash rejects ("set: pipefail: invalid option name").
+            stdin=self.settings.init_script.read_bytes().replace(b"\r\n", b"\n"),
             timeout=1800,
             on_stdout=lambda chunk: print(chunk, end="", flush=True),
             on_stderr=lambda chunk: print(chunk, file=sys.stderr, end="", flush=True),

@@ -12,7 +12,7 @@ from quicksand import Forward, Guest, Host, Mount, NetworkMode, Sandbox
 
 from .config import SandboxSettings
 from .mcp import MCP_HOST, MCP_PORT, start_mcp_server
-from .util import available_ssh_port, ensure_keypair
+from .util import available_ssh_port, ensure_keypair, mount_type
 
 
 async def run_runtime(
@@ -52,7 +52,7 @@ async def run_runtime(
             memory=settings.memory,
             disk_size=settings.disk_size,
             enable_display=settings.enable_display,
-            mounts=[Mount(str(workspace), "/data", type="9p"), *configured_mounts],
+            mounts=[Mount(str(workspace), "/data", type=mount_type()), *configured_mounts],
             port_forwards=[
                 Forward(Host(ssh_host_port), Guest(22)),
                 *forwards,
@@ -72,7 +72,7 @@ async def run_runtime(
             guest_entry_count = int(guest_output) if guest_output.isdigit() else None
             mount_ok = result.exit_code == 0 and guest_entry_count == host_entry_count
             print(
-                f"Mount check  (9p {workspace} as /data): "
+                f"Mount check  ({mount_type()} {workspace} as /data): "
                 f"{'OK' if mount_ok else 'FAILED'} "
                 f"(host={host_entry_count}, guest={guest_entry_count})"
             )

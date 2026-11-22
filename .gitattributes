@@ -1,0 +1,3 @@
+# The sandbox template files are copied verbatim into the Linux guest and
+# executed by its bash/python/nftables, which reject CRLF line endings.
+run-template/** text eol=lf

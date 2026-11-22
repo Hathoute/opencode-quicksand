@@ -28,6 +28,12 @@ template = template_path.read_text()
 tokens = {
     "__HTTPS_ELEMENTS__": f"elements = {{ {', '.join(https)} }}" if https else "",
 }
+relay_port = os.environ.get("SANDBOX_SMB_RELAY_PORT", "").strip()
+if relay_port and not relay_port.isdigit():
+    raise SystemExit(f"SANDBOX_SMB_RELAY_PORT must be a TCP port number: {relay_port}")
+tokens["__SMB_RELAY_RULE__"] = (
+    f"ip daddr 10.0.2.2 tcp dport {relay_port} counter accept" if relay_port else ""
+)
 for token, replacement in tokens.items():
     if template.count(token) != 1:
         raise SystemExit(f"nftables template must contain exactly one {token}")
