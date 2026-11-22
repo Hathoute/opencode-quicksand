@@ -1,8 +1,14 @@
 # Release binaries for all supported platforms (Windows x64, Linux x64/arm64,
 # macOS arm64).
 #
-#   embed   — bun cross-compiles every target from one Linux runner
-#   sandbox — PyInstaller cannot cross-compile: one job per target platform
+# Each native runner builds the embedder once, then both sandbox image
+# flavors, and uploads one artifact `sandbox-<os-arch>` holding two
+# self-contained zips — sandbox-ubuntu.zip and sandbox-ubuntu-desktop.zip.
+# Every zip carries bin/{embed,sandbox}.exe (the sandbox onedir bundles only
+# its flavor's quicksand image wheel plus QEMU), a config.jsonc preset to
+# that flavor's provider, and the run-template configuration tree.
+#
+# PyInstaller cannot cross-compile: one job per target platform.
 #
 # Trigger: push a v* tag (creates a draft GitHub Release with all binaries +
 # checksums), or workflow_dispatch (builds and uploads artifacts only, for
@@ -23,29 +29,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  embed:
-    name: embed (all targets)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-      - name: build every embed target
-        run: |
-          set -euxo pipefail
-          for target in windows-x64 linux-x64 linux-arm64 macos-arm64; do
-            EMBED_TARGET="$target" bun run build:embed
-          done
-      - name: checksums
-        run: |
-          cd build/dist
-          sha256sum embed-* > embed-checksums.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: embed
-          path: build/dist/embed-*
-          if-no-files-found: error
-
   sandbox:
     name: sandbox (${{ matrix.slug }})
     runs-on: ${{ matrix.runs-on }}
@@ -69,43 +52,67 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - name: build sandbox launcher
-        run: bun run build:sandbox
-      - name: checksum
+      - name: build the platform embedder
+        run: bun run build:embed
+      - name: build the ubuntu flavor
+        run: bun run build:sandbox ubuntu
+      - name: build the ubuntu-desktop flavor
+        run: bun run build:sandbox ubuntu-desktop
+      - name: checksums
         shell: bash
         run: |
+          set -euxo pipefail
           cd build/dist
           if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "sandbox-${{ matrix.slug }}.zip" > "sandbox-${{ matrix.slug }}.sha256"
+            sha256sum sandbox-ubuntu.zip > sandbox-ubuntu.sha256
+            sha256sum sandbox-ubuntu-desktop.zip > sandbox-ubuntu-desktop.sha256
           else
-            shasum -a 256 "sandbox-${{ matrix.slug }}.zip" > "sandbox-${{ matrix.slug }}.sha256"
+            shasum -a 256 sandbox-ubuntu.zip > sandbox-ubuntu.sha256
+            shasum -a 256 sandbox-ubuntu-desktop.zip > sandbox-ubuntu-desktop.sha256
           fi
       - uses: actions/upload-artifact@v4
         with:
           name: sandbox-${{ matrix.slug }}
           path: |
-            build/dist/sandbox-${{ matrix.slug }}.zip
-            build/dist/sandbox-${{ matrix.slug }}.sha256
+            build/dist/sandbox-ubuntu.zip
+            build/dist/sandbox-ubuntu.sha256
+            build/dist/sandbox-ubuntu-desktop.zip
+            build/dist/sandbox-ubuntu-desktop.sha256
           if-no-files-found: error
 
   release:
     name: draft github release
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [embed, sandbox]
+    needs: [sandbox]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - name: download artifacts per os-arch
+        uses: actions/download-artifact@v4
         with:
+          pattern: sandbox-*
+          merge-multiple: false
           path: dist
-          merge-multiple: true
-      - name: consolidated checksums
+      # The zips carry bare flavor names inside every os-arch artifact; the
+      # flat release file list needs unique names, so re-suffix them here.
+      - name: consolidate and checksum
         run: |
+          set -euxo pipefail
           cd dist
-          cat *.sha256 embed-checksums.txt 2>/dev/null | grep -v checksums > checksums.txt || true
-          rm -f embed-checksums.txt *.sha256
-          sha256sum -c <(grep -v checksums checksums.txt)
+          for artifact in sandbox-*/; do
+            slug="${artifact#sandbox-}"; slug="${slug%/}"
+            for flavor_zip in "${artifact}"sandbox-*.zip; do
+              name="$(basename "$flavor_zip")"
+              flavor="${name#sandbox-}"; flavor="${flavor%.zip}"
+              mv "$flavor_zip" "sandbox-${flavor}-${slug}.zip"
+            done
+            rm -f "${artifact}"*.sha256
+          done
+          mv sandbox-*/*.zip . 2>/dev/null || true
+          rmdir sandbox-*/
+          sha256sum sandbox-*.zip > checksums.txt
+          sha256sum -c checksums.txt
       - name: create draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -113,5 +120,5 @@ jobs:
         run: |
           gh release create "$TAG" --draft --generate-notes \
             --title "$TAG" \
-            --notes "Standalone binaries read config.jsonc from their start directory (or --config <file>). Run sandbox-* once with --init, then normally; the current working directory is mounted at /data, sandbox.portMapping controls non-SSH forwards, and SSH uses the first free loopback port from 52222. See TESTING.md for the full workflow." \
+            --notes "Standalone bundles, one per image flavor and platform. Each zip contains bin/embed.exe, bin/sandbox.exe (with that flavor's VM image and QEMU wheels), config.jsonc preset to its provider, and the run/ configuration tree. Extract it, cd into the folder, run bin/sandbox once with --init, then normally: the current working directory is mounted at /data, sandbox.portMapping controls non-SSH forwards, and SSH uses the first free loopback port from 52222. Start bin/embed (opencode embedder) against the running sandbox and drive it with opencode run --server. See TESTING.md for the full workflow." \
             dist/*
