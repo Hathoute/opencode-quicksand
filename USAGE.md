@@ -3,10 +3,10 @@
 Run opencode with every agent tool execution inside a quicksand VM, using the
 two standalone binaries — no repository checkout needed at runtime:
 
-| Binary | Role |
+| Binary (inside every flavor zip) | Role |
 |--------|------|
-| `sandbox-<os>-<arch>[.exe]` | initializes or boots the Ubuntu VM (QEMU), mounts your current directory at `/data`, and exposes SSH |
-| `embed-<os>-<arch>[.exe]` | the opencode embedder: an SDK server that places every session into the VM over SSH |
+| `bin/sandbox[.exe]` | initializes or boots the Ubuntu VM (QEMU), mounts your current directory at `/data`, and exposes SSH |
+| `bin/embed[.exe]` | the opencode embedder: an SDK server that places every session into the VM over SSH |
 
 Both read the same `config.jsonc`. The VM's SSH port is allocated automatically
 (first free loopback port from 52222) and published for the embedder.
@@ -27,17 +27,22 @@ Both read the same `config.jsonc`. The VM's SSH port is allocated automatically
 Draft releases are published on GitHub for every `v*` tag:
 <https://github.com/Hathoute/opencode-quicksand/releases>
 
-Each release contains (plus `checksums.txt`):
+Each release contains (plus `checksums.txt`), for every platform:
 
 ```
-embed-windows-x64.exe     embed-linux-x64     embed-linux-arm64     embed-macos-arm64
-sandbox-windows-x64.zip   sandbox-linux-x64.zip sandbox-linux-arm64.zip sandbox-macos-arm64.zip
+sandbox-ubuntu-windows-x64.zip         sandbox-ubuntu-desktop-windows-x64.zip
+sandbox-ubuntu-linux-x64.zip           sandbox-ubuntu-desktop-linux-x64.zip
+sandbox-ubuntu-linux-arm64.zip         sandbox-ubuntu-desktop-linux-arm64.zip
+sandbox-ubuntu-macos-arm64.zip         sandbox-ubuntu-desktop-macos-arm64.zip
 ```
 
-The sandbox ships as a **directory in a zip** (interpreter + Ubuntu image +
-QEMU binaries — nothing is extracted to `%TEMP%` at runtime, so it also works
-on machines whose policy blocks executing from temp, WinError 1260). Pick the
-pair matching your platform, extract the zip anywhere.
+Each zip is **self-contained**: `bin/` (the embedder + the sandbox launcher
+with its interpreter, VM image, and QEMU binaries — nothing is extracted to
+`%TEMP%` at runtime, so it also works on machines whose policy blocks
+executing from temp, WinError 1260), a `config.jsonc` preset to the flavor's
+image provider (`ubuntu` or `ubuntu-desktop`), and the `run/` configuration
+tree. Pick the flavor matching your `sandbox.image` and the platform matching
+your machine, extract the zip anywhere.
 
 ### Option B — build from source
 
@@ -48,8 +53,10 @@ Python + PyInstaller itself; no system Python needed) and git:
 git clone https://github.com/Hathoute/opencode-quicksand.git
 cd opencode-quicksand
 
-bun run build:embed     # → build/dist/embed-<current-platform>[.exe]
-bun run build:sandbox   # → build/dist/sandbox-<current-platform>[.exe]
+bun run build:embed           # → build/dist/embed-<current-platform>[.exe]
+bun run build:sandbox ubuntu  # → build/dist/sandbox-ubuntu.zip (staged flavor zip)
+bun run build:sandbox ubuntu-desktop
+bun run build:sandbox         # → combined local-dev bundle (both image wheels)
 ```
 
 `build:embed` cross-compiles: set `EMBED_TARGET=windows-x64|linux-x64|linux-arm64|macos-arm64`
@@ -155,15 +162,16 @@ the tracked template contains no secrets.
 
 ## 3. Run `sandbox-*`
 
-Extract the zip (`sandbox-<os>-<arch>.zip` → `sandbox-<os>-<arch>/sandbox.exe`
-plus its `_internal/` support files). Run that `sandbox.exe` from the directory
-whose contents should appear at `/data` in the VM (pass `--config` when
-`config.jsonc` is elsewhere). Initialize once, then boot the persistent image:
+Extract the flavor zip (`sandbox-<flavor>-<os-arch>.zip` → `sandbox-<flavor>/
+bin/sandbox[.exe]` plus its `_internal/` support files, `config.jsonc`, and
+`run/`). Run `bin/sandbox` from the directory whose contents should appear at
+`/data` in the VM, pointing `--config` at the bundled `config.jsonc` (or any
+config). Initialize once, then boot the persistent image:
 
 ```bash
 cd /path/to/your/workspace          # this becomes /data
-path/to/sandbox-windows-x64/sandbox.exe --config path/to/config.jsonc --init
-path/to/sandbox-windows-x64/sandbox.exe --config path/to/config.jsonc
+unpacked/bin/sandbox.exe --config unpacked/config.jsonc --init
+unpacked/bin/sandbox.exe --config unpacked/config.jsonc
 ```
 
 What happens:
@@ -191,8 +199,8 @@ It needs to know where the sandbox keypair is:
 
 ```bash
 cd /path/to/your/workspace          # same directory as the sandbox: it is /data
-export SSH_KEY=/path/to/sandbox-*/ssh/quicksand_demo      # Windows: set SSH_KEY=...
-./embed-windows-x64.exe --config path/to/config.jsonc --workspace .
+export SSH_KEY=/path/to/unpacked/bin/ssh/quicksand_demo   # Windows: set SSH_KEY=...
+unpacked/bin/embed.exe --config unpacked/config.jsonc --workspace .
 ```
 
 - `--config` — same file the sandbox uses (defaults to `./config.jsonc`)

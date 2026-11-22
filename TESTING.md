@@ -273,7 +273,9 @@ EMBED_TARGET=windows-x64 bun run build:embed   # cross-compiles from any host
 EMBED_TARGET=linux-x64 bun run build:embed
 EMBED_TARGET=linux-arm64 bun run build:embed
 EMBED_TARGET=macos-arm64 bun run build:embed
-bun run build:sandbox                          # → build/dist/sandbox-<os>-<arch>[.exe] (uv + PyInstaller)
+bun run build:sandbox ubuntu                   # → build/dist/sandbox-ubuntu.zip (staged flavor zip)
+bun run build:sandbox ubuntu-desktop           # → build/dist/sandbox-ubuntu-desktop.zip
+bun run build:sandbox                          # → combined local-dev bundle (both image wheels)
 bun run build:all
 ```
 
@@ -286,19 +288,26 @@ bun run build:all
   `--config <file>` — no repo, bun or node_modules needed. Verified end-to-end:
   the compiled linux-x64 binary
   served an agent session whose tools executed inside the VM
-- `sandbox-*` (~330 MB): PyInstaller onefile in the uv-managed `build`
-  dependency-group (interpreter + quicksand + Ubuntu image + QEMU binaries;
-  other `sandbox.image` providers must also be packaged to work standalone).
-  PyInstaller cannot cross-compile — build on the target platform. Place
-  `config.jsonc` in the start directory (or pass `--config <file>`) and run it
-  normally; `--init` is optional update-only mode. It creates `ssh/` next to itself and mounts
-  the current working directory at `/data`. First start extracts the archive to the temp
-  dir (~10-20 s)
+- `build:sandbox <flavor>`: PyInstaller onedir in the uv-managed `build`
+  dependency-group (interpreter + the flavor's quicksand image wheel +
+  QEMU binaries), then staged as `sandbox-<flavor>/` holding `bin/`
+  (the sandbox launcher, `_internal/`, and a copy of the platform embed
+  exe — build `build:embed` first), a `config.jsonc` preset to the
+  flavor's provider (`ubuntu` / `ubuntu-desktop`), and `run/` copied from
+  `run-template/`; zipped as `sandbox-<flavor>.zip`. The ≥100 MB image-size
+  gate refuses to ship a bundle without the VM image, and a missing fat wheel
+  for the platform fails the build loudly. PyInstaller cannot cross-compile —
+  build on the target OS. Extract the zip, `cd` into `sandbox-<flavor>/`,
+  and run `bin/sandbox --config config.jsonc` (place a `config.jsonc` in the
+  start directory or pass `--config <file>`); `--init` is optional update-only
+  mode. The launcher creates `ssh/` next to itself (inside `bin/`) and mounts
+  the current working directory at `/data`
 - Release CI (`.github/workflows/release.yml`): push a `v*` tag → draft
-  GitHub Release with `embed-{windows-x64.exe,linux-x64,linux-arm64,
-  macos-arm64}` (one Linux runner, cross-compiled) +
-  `sandbox-{windows-x64.exe,linux-x64,linux-arm64,macos-arm64}` (native
-  runners, uv cache) + checksums. `workflow_dispatch` builds artifacts only
+  GitHub Release with, per platform, `sandbox-ubuntu-<os-arch>.zip` +
+  `sandbox-ubuntu-desktop-<os-arch>.zip` (native runners build the embedder
+  and both flavors; uv cache) + consolidated `checksums.txt`.
+  `workflow_dispatch` builds artifacts only (one `sandbox-<os-arch>` artifact
+  per runner with the two flavor zips)
 
 ## Troubleshooting quick reference
 
